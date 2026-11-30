@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getGamePack } from "../data/games";
 import { useActiveRun } from "../run/useActiveRun";
-import { addEncounter, changeEncounterStatus, deleteEncounter, isTeamFull } from "../run/encounters";
+import { addEncounter, changeEncounterStatus, deleteEncounter, editEncounter, isTeamFull } from "../run/encounters";
 import type { BossDef, RouteDef } from "../types/game";
 import type { Encounter, Status } from "../types";
 import PokemonSprite from "../components/PokemonSprite";
@@ -70,6 +70,83 @@ function DeleteEncounterAction({ encounter, routeName, onDelete }: {
   );
 }
 
+function EditEncounterAction({ encounter, pool, onSave }: {
+  encounter: Encounter;
+  pool: string[];
+  onSave: (details: Pick<Encounter, "pokemon" | "nickname">) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [pokemon, setPokemon] = useState(encounter.pokemon);
+  const [nickname, setNickname] = useState(encounter.nickname);
+  const [error, setError] = useState("");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const speciesId = useId();
+  const nicknameId = useId();
+  const options = [...new Set([encounter.pokemon, ...pool])];
+
+  function close() {
+    setEditing(false);
+    buttonRef.current?.focus();
+  }
+
+  return (
+    <div className={editing ? "w-full space-y-2" : "shrink-0"}>
+      <button ref={buttonRef} type="button" aria-expanded={editing} aria-controls={editing ? formId : undefined}
+        aria-label={`Edit ${encounter.nickname} (${encounter.pokemon})`}
+        onClick={() => {
+          setPokemon(encounter.pokemon);
+          setNickname(encounter.nickname);
+          setError("");
+          setEditing(true);
+        }}
+        className="px-2 py-1 text-sm text-red-400 rounded hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-red-400">
+        Edit
+      </button>
+      {editing && (
+        <form id={formId} aria-label={`Edit encounter ${encounter.nickname}`}
+          className="border border-gray-700 rounded-lg p-3 flex flex-wrap items-end gap-3"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              close();
+            }
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!pokemon.trim() || !nickname.trim()) return;
+            try {
+              onSave({ pokemon, nickname });
+              close();
+            } catch {
+              setError("Could not save this encounter. Please try again.");
+            }
+          }}>
+          <div className="space-y-1 flex-1 min-w-[140px]">
+            <label htmlFor={speciesId} className="block text-xs text-gray-400">Pokémon</label>
+            <select id={speciesId} value={pokemon} autoFocus onChange={(event) => setPokemon(event.target.value)}
+              className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus-visible:outline-2 focus-visible:outline-red-400">
+              {options.map((species) => <option key={species} value={species}>{species}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1 flex-1 min-w-[120px]">
+            <label htmlFor={nicknameId} className="block text-xs text-gray-400">Nickname</label>
+            <input id={nicknameId} value={nickname} required onChange={(event) => setNickname(event.target.value)}
+              className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus-visible:outline-2 focus-visible:outline-red-400" />
+          </div>
+          {!nickname.trim() && <p className="w-full text-sm text-red-400" role="status">Enter a nickname to save.</p>}
+          {error && <p role="alert" className="w-full text-sm text-red-400">{error}</p>}
+          <button type="submit" disabled={!pokemon.trim() || !nickname.trim()}
+            className="px-3 py-1.5 text-sm text-white bg-red-700 rounded hover:bg-red-600 disabled:bg-gray-700 disabled:text-gray-500 focus-visible:outline-2 focus-visible:outline-white">Save changes</button>
+          <button type="button" onClick={close}
+            className="px-3 py-1.5 text-sm text-white bg-gray-800 rounded hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-white">Cancel</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function RouteSection({
   route,
   encounters,
@@ -77,6 +154,7 @@ function RouteSection({
   onAdd,
   onStatusChange,
   onDelete,
+  onEdit,
 }: {
   route: RouteDef;
   encounters: Encounter[];
@@ -84,6 +162,7 @@ function RouteSection({
   onAdd: (routeId: string, pokemon: string, nickname: string, status: Status) => void;
   onStatusChange: (encounterId: string, newStatus: Status) => void;
   onDelete: (encounterId: string) => void;
+  onEdit: (encounterId: string, details: Pick<Encounter, "pokemon" | "nickname">) => void;
 }) {
   const pool = route.catchPool ?? [];
   const [species, setSpecies] = useState(pool[0] ?? "");
@@ -198,6 +277,7 @@ function RouteSection({
               <option value="Boxed">Boxed</option>
               <option value="Dead">Dead</option>
             </select>
+            <EditEncounterAction encounter={encounter} pool={pool} onSave={(details) => onEdit(encounter.id, details)} />
             <DeleteEncounterAction encounter={encounter} routeName={route.name} onDelete={() => {
               onDelete(encounter.id);
               headingRef.current?.focus();
@@ -317,6 +397,7 @@ export default function Tracker() {
                 onAdd={handleAddEncounter}
                 onStatusChange={handleStatusChange}
                 onDelete={handleDeleteEncounter}
+                onEdit={(id, details) => setRun((current) => editEncounter(current, id, details))}
               />
             );
           }
