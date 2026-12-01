@@ -145,6 +145,7 @@ interface RouteDef {
   id: string;
   name: string;
   catchPool?: string[];
+  uncapturableReason?: string; // documented intentional absence of encounters
   notes?: string;
   subsection?: string;
 }
@@ -237,7 +238,7 @@ An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when
 2. Create `src/data/games/<game-id>/routes.json`, `bosses.json`, and `progression.ts` using the types above. Catch pools are needed for logging; areas without pools currently render a no-data message, not a form.
 3. Import those files in `src/data/games/index.ts`, compose a pack with `satisfies GamePack`, define its ID, and add it to `GAME_REGISTRY`.
 4. Add a `GAME_OPTIONS` entry. Keep `disabled: true` until data coverage and representative QA are complete; registry membership alone does not enable run creation.
-5. Check unique route/boss IDs, valid progression references, repeated segments, empty catch pools, and boss data. Repeatable validation/CI is still planned in #14; there is no `validate:games` npm command today. Tracker silently skips missing progression references, so a successful build is not data validation.
+5. Check unique route/boss IDs, valid progression references, repeated segments, empty catch pools, and boss data. Run `npm run validate:games` (also included in `npm test`) for repeatable structural checks across every registered pack. Missing catch pools are reported separately; documented `uncapturableReason` areas are listed independently. New repeats fail unless an exact, reasoned exception is added. See `docs/game-pack-validation.md`. Tracker still skips missing progression references at runtime, so run this check before merging data changes.
 6. Spot-check early, middle, and late progression plus encounters, bosses, statuses, Box, and Graveyard; then enable the picker option.
 
 Emerald Seaglass currently has only ten routes, one boss, and no route catch pools. It needs completion and verification, not just removal of `disabled: true` (#2). Platinum repeats the `b6` boss segment; verify whether the fights are distinct before changing it (#15).
@@ -266,7 +267,7 @@ Keep acceptance criteria and completion state in [GitHub Issues](https://github.
 ### Data and reference reliability
 
 - [#13 — Sprite forms and transient-error recovery](https://github.com/RileighLuvsCatz/Nuzzy/issues/13).
-- [#14 — Repeatable game-pack validation](https://github.com/RileighLuvsCatz/Nuzzy/issues/14).
+- [#14 — Repeatable game-pack validation](https://github.com/RileighLuvsCatz/Nuzzy/issues/14): `npm run validate:games`, integrated into `npm test`; see `docs/game-pack-validation.md`.
 - [#15 — Verify Platinum's repeated `b6`](https://github.com/RileighLuvsCatz/Nuzzy/issues/15); distinguish fights or remove a confirmed duplicate.
 
 ### Death log and type analysis
