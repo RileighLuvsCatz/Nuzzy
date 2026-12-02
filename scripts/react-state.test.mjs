@@ -322,7 +322,7 @@ test('progression toggles retain route drafts, saved controls, counts, and boss 
   storage.saveRun(run('Collapsible adventure'));
   await render(h(Tracker));
   const before = localStorage.getItem('nuzzy_run_library');
-  const sections = [...container.querySelectorAll('section')];
+  const sections = [...container.querySelectorAll('section')].filter(section => section.querySelector('h3'));
   const starter = sections[0];
   const boss = sections.find(section => section.querySelector('table'));
   for (const section of sections) {
@@ -370,7 +370,7 @@ test('progression expansion and drafts reset on run switches and remounts, inclu
   storage.saveRun(second);
   storage.saveRun(first);
   await render(h(Tracker));
-  const starter = () => container.querySelector('section');
+  const starter = () => container.querySelector('h3').closest('section');
   const boss = () => [...container.querySelectorAll('section')].find(section => section.querySelector('table'));
   await changeValue(starter().querySelector('input'), 'Abandoned');
   await click(sectionToggle(starter()));
