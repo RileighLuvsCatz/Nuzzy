@@ -315,6 +315,83 @@ for (const Page of [Tracker, Box, Graveyard]) {
   });
 }
 
+test('run picker exposes its disclosure, Escape restores focus, and selection persists', async () => {
+  const first = run('Keyboard first');
+  const second = run('Keyboard second');
+  storage.saveRun(first);
+  storage.saveRun(second);
+  await render(h('div', null, h(Navbar), h(Tracker)));
+  const trigger = container.querySelector('[aria-label="Load Run"]');
+  const before = localStorage.getItem('nuzzy_run_library');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  trigger.focus();
+  await click(trigger);
+  const picker = document.getElementById(trigger.getAttribute('aria-controls'));
+  assert.ok(picker);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  const pick = [...picker.querySelectorAll('button')].find(button => button.textContent.includes(first.name));
+  pick.focus();
+  await act(async () => pick.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  assert.equal(document.getElementById(picker.id), null);
+  assert.equal(document.activeElement, trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  await click(trigger);
+  await click([...document.getElementById(picker.id).querySelectorAll('button')].find(button => button.textContent.includes(first.name)));
+  assert.equal(document.activeElement, trigger);
+  assert.equal(storage.loadActiveRun().id, first.id);
+  assert.equal(container.querySelector('h1').textContent, first.name);
+  assert.equal(container.querySelector('[aria-current="page"]').textContent, 'Tracker');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  await click(trigger);
+  await act(async () => document.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('empty run picker closes with Escape from its trigger', async () => {
+  await render(h(Navbar));
+  const trigger = container.querySelector('[aria-label="Load Run"]');
+  await click(trigger);
+  assert.match(container.textContent, /No saved runs/);
+  await act(async () => trigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, trigger);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), null);
+});
+
+test('tracker has associated unique route labels and supports nickname Enter logging', async () => {
+  storage.saveRun(run('Keyboard logging'));
+  await render(h(Tracker));
+  assert.equal(container.querySelectorAll('h1').length, 1);
+  assert.deepEqual([...container.querySelectorAll('h2')].map(h2 => h2.textContent), ['Run analytics', 'Progression']);
+  const progression = [...container.querySelectorAll('h2')].find(h2 => h2.textContent === 'Progression').parentElement;
+  for (const section of progression.querySelectorAll('section')) assert.ok(section.querySelector('h3'));
+  const ids = [...container.querySelectorAll('[id]')].map(element => element.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const label of container.querySelectorAll('label')) {
+    assert.ok(label.control, `Unassociated ${label.textContent} label`);
+    assert.ok(label.control.labels.length);
+  }
+  const starter = progression.querySelector('section');
+  const species = starter.querySelector('select');
+  const nickname = starter.querySelector('input');
+  const status = starter.querySelectorAll('select')[1];
+  assert.equal(species.getAttribute('aria-label'), 'Pokémon for Starter');
+  assert.equal(nickname.getAttribute('aria-label'), 'Nickname for Starter');
+  assert.equal(status.getAttribute('aria-label'), 'Initial status for Starter');
+  await changeValue(species, 'Torchic');
+  await changeValue(status, 'Boxed');
+  await changeValue(nickname, 'Ember');
+  nickname.focus();
+  await act(async () => nickname.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  assert.equal(document.activeElement, starter.querySelector('h3'));
+  assert.equal(starter.querySelector('input'), null);
+  assert.equal(storage.loadActiveRun().encounters[0].pokemon, 'Torchic');
+  assert.equal(storage.loadActiveRun().encounters[0].nickname, 'Ember');
+  assert.equal(storage.loadActiveRun().encounters[0].status, 'Boxed');
+  assert.equal(starter.querySelector('select').getAttribute('aria-label'), 'Status for Ember');
+});
+
 test('Tracker analytics updates on status, deletion, switching and remount without writing on render', async () => {
   const first = run('Analytics adventure');
   first.encounters = [
