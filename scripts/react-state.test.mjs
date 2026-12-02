@@ -372,7 +372,7 @@ test('tracker has associated unique route labels and supports nickname Enter log
     assert.ok(label.control, `Unassociated ${label.textContent} label`);
     assert.ok(label.control.labels.length);
   }
-  const starter = container.querySelector('section');
+  const starter = progression.querySelector('section');
   const species = starter.querySelector('select');
   const nickname = starter.querySelector('input');
   const status = starter.querySelectorAll('select')[1];
