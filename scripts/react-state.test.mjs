@@ -359,3 +359,24 @@ test('Landing offers new-run creation without writing an empty library', async (
   assert.doesNotMatch(container.textContent, /Resume a saved run|navbar|Load Run/);
   assert.equal(localStorage.getItem('nuzzy_run_library'), null);
 });
+
+test('sprite remount retries a temporary outage and then reuses its successful URL', async () => {
+  let calls = 0;
+  const species = 'Sprite outage recovery';
+  globalThis.fetch = async () => { calls++; throw new Error('offline'); };
+  await render(h(Sprite, { species }));
+  assert.equal(container.textContent, '?');
+  assert.equal(calls, 1); // StrictMode shares the in-flight request.
+  await render(null);
+  globalThis.fetch = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ sprites: { front_default: '/recovery.png' } }) };
+  };
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
+  await render(null);
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
+});
