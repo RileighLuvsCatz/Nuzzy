@@ -21,7 +21,7 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 through `@tailwindcss/vite`, Ty
 - Sprites fetched through PokéAPI, cached in memory/localStorage, and reused across encounter and boss entries.
 - Selectable Emerald, Diamond, Pearl, Platinum, HeartGold, and SoulSilver packs. Emerald Seaglass is registered but disabled and incomplete.
 
-Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Tracker exposes species/nickname editing with prefilled fields, trimmed nonempty names, and Cancel/Escape; saving preserves encounter ID, route, status, and other fields. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. `deleteRun` exists only as a storage API. Graveyard has no death notes/timestamps. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
+Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Tracker exposes species/nickname editing with prefilled fields, trimmed nonempty names, and Cancel/Escape; saving preserves encounter ID, route, status, and other fields. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. Each Load Run entry offers Delete with a named confirmation warning that all its encounters will be removed. Cancel receives initial focus; Cancel or Escape restores Delete focus without writing. Closing the menu discards confirmations. Confirming calls `deleteRun` by ID, refreshes the list, and returns focus to Load Run. Storage write failures show an alert and allow retry. Graveyard has no death notes/timestamps. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
 
 ## Architecture
 
@@ -67,6 +67,8 @@ All sections initially expand, keeping new routes and reference tables available
 Keyboard verification for #7: in a local browser QA run, Enter collapsed Starter, Tab moved directly to Littleroot Town, Space reopened Starter and collapsed May's reference table, and Enter reopened May. Collapsed route headings/counts and boss headings/locations remained in the accessibility tree; hidden forms/tables were absent. Automated component tests additionally cover retained drafts, unique targets, independent toggles, logging/deletion after reopening, no storage writes, and run-switch/remount resets. Screenshot capture was unavailable.
 
 Pages and Navbar subscribe to a stable active-run snapshot through `useActiveRun` and `useSyncExternalStore`. Writes notify subscribers in the same tab, and storage events refresh other tabs. Updates use `updateActiveRun`, which rejects a handler belonging to a run that is no longer active. Navbar switching calls `setActiveRun` then navigates to `/tracker`.
+
+Run deletion updates the current page through the same subscription without redirecting. Deleting an inactive save preserves selection; deleting the active save selects the first remaining run in library order, or `null` for an empty library.
 
 The Load Run menu offers **Rename active run** when a run is active. Its labeled form starts with the saved name, trims whitespace on submit, and rejects blank names with an inline error. It updates only `name` through the existing guarded persistence path and refreshes the menu list, so navbar and page headings follow immediately. Cancel, Escape, or closing the menu discards the draft; Save/Cancel/Escape return focus to the rename button. Keying the form by run ID clears drafts on run switches. Run identity, encounters, timestamps, and schema are unchanged.
 
@@ -236,7 +238,7 @@ An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when
 | `loadActiveRun()` | Return the matching active run or `null`. |
 | `setActiveRun(id)` | Activate an existing run; unknown IDs are ignored. |
 | `saveRun(run)` | Upsert by ID, set active, persist the library. |
-| `deleteRun(id)` | Remove by ID; deleting the active run selects the first remaining run or `null`. No UI yet (#11). |
+| `deleteRun(id)` | Remove by ID; deleting the active run selects the first remaining run or `null`. Available for each saved run in Load Run after a named confirmation (#11). |
 | `createRun({ name, gameId, gameTitle? })` | Build a schema-1 run with trimmed name; caller must persist it. |
 
 ## Reference Data and Caching
@@ -358,3 +360,9 @@ Checked on 2026-12-02 in the local in-app browser with a separate Emerald run na
 5. Choose Torchic, type `Ember`, choose Boxed, Shift+Tab to nickname, and press Enter. A single Boxed encounter appears, the logging controls disappear, totals update, and focus moves to the Starter heading.
 
 All five checks passed. Automated component tests additionally cover unique/associated labels across all Emerald route forms, picker dismissal without storage writes, empty-library Escape, outside-click dismissal, persisted selection, and the current-page navigation attribute. `node scripts/react-state.test.mjs` passes 24 cases; `npm test`, lint, production build (including TypeScript), and `git diff --check` pass. Existing non-failing Navbar act warnings remain in the component suite. This is targeted keyboard and accessibility-tree verification; a screen reader and a full accessibility audit were not run.
+
+### Saved-run deletion QA
+
+Open Load Run and tab to a saved run’s Delete button. Activate it with Enter or Space: the confirmation names the run, warns that encounters are removed, and initially focuses Cancel. Cancel or Escape must leave storage unchanged and return focus to Delete; Escape from the menu closes it and returns focus to Load Run. Closing/reopening the menu discards pending confirmations. Confirm deletion of an inactive save and verify the active run stays selected. Confirm deletion of an active save from Tracker, Box, or Graveyard: the first remaining library run should appear immediately; deleting the final save should offer Start a new run. Reload to verify persistence.
+
+The component suite automates these state/focus outcomes, duplicate-name ID isolation, absent/stale active IDs, and failed-write retry. Native browser keyboard behavior and screen-reader announcements still need manual QA.
