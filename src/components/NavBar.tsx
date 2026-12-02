@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { deleteRun, listRuns, setActiveRun } from "../run/storage";
 import { useActiveRun } from "../run/useActiveRun";
 import type { Run } from "../types";
+import { downloadRunLibrary } from "../run/backup";
 
 const TABS = [
   { to: "/tracker", label: "Tracker" },
@@ -86,18 +87,80 @@ function SavedRunItem({ run, onPick, onDelete }: {
   );
 }
 
+function RenameRunAction({ run, onSave }: { run: Run; onSave: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(run.name);
+  const [error, setError] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const inputId = useId();
+  const errorId = useId();
+
+  function finish() {
+    setEditing(false);
+    setError(false);
+    buttonRef.current?.focus();
+  }
+
+  return (
+    <div className="border-t border-gray-700 p-3" onKeyDown={(event) => {
+      if (editing && event.key === "Escape") {
+        event.stopPropagation();
+        event.preventDefault();
+        finish();
+      }
+    }}>
+      <button ref={buttonRef} type="button" aria-expanded={editing}
+        onClick={() => { setName(run.name); setError(false); setEditing(true); }}
+        className="text-sm text-red-300 hover:text-red-200 rounded focus-visible:outline-2 focus-visible:outline-white">
+        Rename active run
+      </button>
+      {editing && (
+        <form className="mt-2 space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!name.trim()) { setError(true); return; }
+          onSave(name.trim());
+          finish();
+        }}>
+          <label htmlFor={inputId} className="block text-sm text-gray-300">Run name</label>
+          <input id={inputId} autoFocus type="text" value={name}
+            onChange={(event) => { setName(event.target.value); setError(false); }}
+            aria-invalid={error} aria-describedby={error ? errorId : undefined}
+            className="w-full min-w-0 px-2 py-1.5 bg-gray-900 border border-gray-600 rounded text-sm text-white focus-visible:outline-2 focus-visible:outline-red-400" />
+          {error && <p id={errorId} role="alert" className="text-sm text-red-300">Enter a run name.</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="px-3 py-1.5 text-sm text-white bg-red-700 rounded hover:bg-red-600 focus-visible:outline-2 focus-visible:outline-white">Save name</button>
+            <button type="button" onClick={finish} className="px-3 py-1.5 text-sm text-white bg-gray-700 rounded hover:bg-gray-600 focus-visible:outline-2 focus-visible:outline-white">Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [activeRun] = useActiveRun();
+  const [activeRun, updateRun] = useActiveRun();
   const [open, setOpen] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [exportError, setExportError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pickerId = useId();
 
   function toggleMenu() {
     if (!open) setRuns(listRuns());
+    setExportError(null);
     setOpen(!open);
+  }
+
+  function handleExport() {
+    setExportError(null);
+    try {
+      downloadRunLibrary();
+    } catch {
+      setExportError("Could not start the download. Please try exporting again.");
+    }
   }
 
   useEffect(() => {
@@ -113,13 +176,14 @@ export default function Navbar() {
   function handlePick(id: string) {
     setActiveRun(id);
     setOpen(false);
+    triggerRef.current?.focus();
     navigate("/tracker", { state: { activeRunId: id }, replace: true });
   }
 
   function handleDelete(id: string) {
     deleteRun(id);
     setRuns(listRuns());
-    menuButton.current?.focus();
+    triggerRef.current?.focus();
   }
 
   return (
@@ -134,18 +198,21 @@ export default function Navbar() {
           </Link>
 
           <div ref={ref} className="relative min-w-0" onKeyDown={(event) => {
-            if (event.key === "Escape") {
+            if (open && event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
               setOpen(false);
-              menuButton.current?.focus();
+              triggerRef.current?.focus();
             }
           }}>
             <button
-              ref={menuButton}
+              ref={triggerRef}
               type="button"
               onClick={toggleMenu}
               className="flex items-center gap-2 max-w-full text-gray-400 hover:text-white transition-colors p-1 rounded hover:bg-gray-800"
               aria-label="Load Run"
               aria-expanded={open}
+              aria-controls={pickerId}
               title="Load Run"
             >
               <svg
@@ -168,7 +235,7 @@ export default function Navbar() {
               </span>
             </button>
             {open && (
-              <div className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-7rem)] bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-50 overflow-hidden">
+              <div id={pickerId} className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-7rem)] bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-50 overflow-hidden">
                 {runs.length === 0 ? (
                   <p className="px-4 py-3 text-sm text-gray-400">
                     No saved runs.
@@ -187,6 +254,27 @@ export default function Navbar() {
                       ))}
                   </ul>
                 )}
+                {activeRun && (
+                  <RenameRunAction key={activeRun.id} run={activeRun} onSave={(name) => {
+                    updateRun((current) => ({ ...current, name }));
+                    setRuns(listRuns());
+                  }} />
+                )}
+                <div className="border-t border-gray-700">
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-red-400 focus-visible:-outline-offset-2"
+                  >
+                    Export all runs
+                  </button>
+                  <p className="px-4 pb-3 text-xs text-gray-400">
+                    Download a JSON backup of every saved run.
+                  </p>
+                  {exportError && (
+                    <p role="alert" className="px-4 pb-3 text-sm text-red-300">{exportError}</p>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -199,6 +287,7 @@ export default function Navbar() {
               <Link
                 key={tab.to}
                 to={tab.to}
+                aria-current={active ? "page" : undefined}
                 className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${
                   active
                     ? "bg-gray-800 text-white"
