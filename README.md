@@ -8,19 +8,22 @@ Nuzzy is in active, early development. This overview describes features implemen
 
 ### Implemented
 
-- **Landing page** — Project overview, Nuzlocke basics, new-run action, and a continue link when a run is active.
+- **Landing page** — Project overview, Nuzlocke basics, new-run action, a continue link when a run is active, and a saved-run picker when no run is active.
 - **Run management** — Create and name multiple runs, persist them in a versioned localStorage library, and switch between them from the navbar on Tracker, Box, and Graveyard pages. The navbar displays the active run name, truncating long names to fit.
 - **Encounter editing** — Correct a saved species or nickname from its Tracker entry. The editor starts with saved values, trims names, rejects blank nicknames, and preserves the encounter ID, route, and status. Cancel/Escape discards the draft; save updates Box and Graveyard through the run library.
 - **Encounter deletion** — Delete a mistaken log from its Tracker entry after a named confirmation. Route counts, Box, and Graveyard update from the saved run; Cancel or Escape keeps the encounter.
 - **Logged route display** — Once a route has an encounter, its logging form (Pokémon dropdown, nickname input, initial status, and Log button) is hidden. Saved encounters keep their status, Edit, and Delete controls. Deleting the last encounter restores the form.
 - **Progression tracker** — Routes and boss fights in game order, species selection from route catch pools, nicknames, per-route encounter counts, and inline status changes.
+- **Collapsible progression** — Activate a route or boss heading with a click, Enter, or Space to hide/show its contents. Route names/counts and boss names/locations stay visible. All sections start expanded; drafts survive toggling. Expansion resets when switching runs or reopening Tracker.
+- **Keyboard accessibility** — Tracker has run → progression → route/boss headings and associated, route-specific logging labels. Load Run exposes its expanded state, supports Escape with focus return, and keeps native Tab/Enter/Space navigation. The current navigation tab is announced as the current page.
 - **Encounter totals** — Team, Boxed, Dead, and total counts above progression, updated immediately when encounters or the active run change.
+- **Run analytics** — Tracker summarizes total encounters, current deaths, death rate (Dead / all saved encounters), and all tied most-common species. Empty runs show an unavailable rate and no most-common species. Counts include every status and update with the active save; no historical streaks are inferred.
 - **Encounter statuses** — `Team`, `Boxed`, and `Dead`. New Team additions and promotions are limited to six Pokémon. Full-team logging defaults to Boxed; older oversized teams remain readable and can be corrected.
 - **Boss reference** — Team tables with species, types, moves, and held items.
 - **Box and Team** — Dedicated view with transfers between Team and Box, type badges, and a Team count.
 - **Type analysis** — Team weaknesses, resistances, super-effective STAB coverage, and coverage gaps. This currently uses modern PokéAPI typings and a Gen VI+ chart for every game, not the selected game's rules; see [#17](https://github.com/RileighLuvsCatz/Nuzzy/issues/17). STAB coverage is based on species types, not recorded movesets.
 - **Graveyard** — Fallen Pokémon from the active run, with nickname, species, and encounter location. Death notes and timestamps are not implemented.
-- **Sprites** — PokéAPI lookups with memory/localStorage caching, in-flight request deduplication, and a placeholder when unavailable.
+- **Sprites** — PokéAPI lookups with explicit pack-name aliases, memory/localStorage caching, in-flight request deduplication, and a placeholder when unavailable. Temporary lookup failures retry on later lookups (including remounts); confirmed missing sprites remain cached.
 - **Persistence migration** — Legacy single-run saves and older encounter shapes are normalized on load.
 
 ### Game packs
@@ -35,11 +38,11 @@ Nuzzy is in active, early development. This overview describes features implemen
 | Pokémon SoulSilver | Selectable |
 | Pokémon Emerald Seaglass | Registered but disabled; incomplete routes, catch pools, and boss progression ([#2](https://github.com/RileighLuvsCatz/Nuzzy/issues/2)) |
 
-Selectable packs contain route, boss, and progression data; this is not a claim of complete or authoritative coverage. Repeatable validation and data review remain tracked in [#14](https://github.com/RileighLuvsCatz/Nuzzy/issues/14) and [#15](https://github.com/RileighLuvsCatz/Nuzzy/issues/15).
+Selectable packs contain route, boss, and progression data; this is not a claim of complete or authoritative coverage. `npm run validate:games` checks all registered packs, including disabled ones, and also runs before the test suite. Duplicate/blank IDs, broken progression references, and unexplained repeated segments fail the check. Missing catch pools are reported separately; areas intentionally without encounters can supply a documented `uncapturableReason`. Platinum’s known repeated `b6` is an explicit warning pending [#15](https://github.com/RileighLuvsCatz/Nuzzy/issues/15); validation does not verify canonical gameplay data. See [the validation guide](docs/game-pack-validation.md).
 
 ### Known gaps
 
-Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run rename/delete actions and backup export/import are also absent. Tracker, Box, and Graveyard offer a saved-run picker when no run is active. The landing page still needs a recovery path when the navbar is hidden. Type analysis can be incomplete after failed lookups, and sprite lookup failures need more resilient handling.
+Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run rename/delete actions and backup export/import are also absent. Landing, Tracker, Box, and Graveyard offer a saved-run picker when no run is active. Type analysis can be incomplete after failed lookups. Sprite lookup failures show a placeholder; temporary errors retry when the sprite mounts again rather than polling in the background.
 
 See [GitHub Issues](https://github.com/RileighLuvsCatz/Nuzzy/issues) for current status and acceptance criteria; the roadmap below is a direction, not a second task-status tracker.
 
@@ -49,8 +52,11 @@ See [GitHub Issues](https://github.com/RileighLuvsCatz/Nuzzy/issues) for current
 npm ci
 npm run dev
 
-# Existing encounter/team-limit regression tests
+# Validate game packs, then run regression tests
 npm test
+
+# Check game-pack structure and report catch-pool gaps
+npm run validate:games
 
 # Lint
 npm run lint

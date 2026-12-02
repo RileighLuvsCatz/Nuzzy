@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { Link } from "react-router-dom";
 import { getGamePack } from "../data/games";
 import { useActiveRun } from "../run/useActiveRun";
@@ -7,6 +8,7 @@ import type { BossDef, RouteDef } from "../types/game";
 import type { Encounter, Status } from "../types";
 import PokemonSprite from "../components/PokemonSprite";
 import NoActiveRun from "../components/NoActiveRun";
+import RunAnalytics from "../components/RunAnalytics";
 
 const STATUS_COLORS: Record<Status, string> = {
   Team: "text-green-400",
@@ -20,6 +22,38 @@ function routeMap(routes: RouteDef[]): Map<string, RouteDef> {
 
 function bossMap(bosses: BossDef[]): Map<string, BossDef> {
   return new Map(bosses.map((b) => [b.id, b]));
+}
+
+function ProgressionSection({ title, count, location, headingRef, children }: {
+  title: string;
+  count?: number;
+  location?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const contentId = useId();
+  return (
+    <section className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50">
+      <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
+        <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-white">
+          <button type="button" aria-expanded={expanded} aria-controls={contentId}
+            onClick={() => setExpanded(current => !current)}
+            className="w-full flex items-center gap-2 text-left rounded focus-visible:outline-2 focus-visible:outline-red-400">
+            <span aria-hidden="true" className={`shrink-0 border-l-6 border-l-gray-400 border-y-4 border-y-transparent transition-transform ${expanded ? "rotate-90" : ""}`} />
+            {title}
+          </button>
+        </h3>
+        {count !== undefined && (
+          <span className="text-gray-500 text-sm">
+            {count} encounter{count !== 1 ? "s" : ""}
+          </span>
+        )}
+        {location && <p className="text-gray-400 text-sm">{location}</p>}
+      </div>
+      <div id={contentId} hidden={!expanded}>{children}</div>
+    </section>
+  );
 }
 
 function DeleteEncounterAction({ encounter, routeName, onDelete }: {
@@ -169,6 +203,7 @@ function RouteSection({
   const [nickname, setNickname] = useState("");
   const [status, setStatus] = useState<Status>("Team");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const fieldId = useId();
   const logStatus = teamFull && status === "Team" ? "Boxed" : status;
 
   function handleLog() {
@@ -180,14 +215,7 @@ function RouteSection({
   }
 
   return (
-    <section className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50">
-      <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
-        <h3 ref={headingRef} tabIndex={-1} className="inline font-semibold text-white">{route.name}</h3>
-        <span className="text-gray-500 text-sm ml-2">
-          {encounters.length} encounter{encounters.length !== 1 ? "s" : ""}
-        </span>
-      </div>
-
+    <ProgressionSection title={route.name} count={encounters.length} headingRef={headingRef}>
       <div className="p-4 space-y-3">
         {encounters.length === 0 && (pool.length > 0 ? (
           <div className="flex flex-wrap items-end gap-2">
@@ -197,8 +225,9 @@ function RouteSection({
               </div>
             )}
             <div className="space-y-1 min-w-[140px] flex-1">
-              <label className="block text-xs text-gray-400">Pokémon</label>
+              <label htmlFor={`${fieldId}-species`} className="block text-xs text-gray-400">Pokémon</label>
               <select
+                id={`${fieldId}-species`}
                 value={species}
                 aria-label={`Pokémon for ${route.name}`}
                 onChange={(e) => setSpecies(e.target.value)}
@@ -212,8 +241,10 @@ function RouteSection({
               </select>
             </div>
             <div className="space-y-1 min-w-[120px] flex-1">
-              <label className="block text-xs text-gray-400">Nickname</label>
+              <label htmlFor={`${fieldId}-nickname`} className="block text-xs text-gray-400">Nickname</label>
               <input
+                id={`${fieldId}-nickname`}
+                aria-label={`Nickname for ${route.name}`}
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
@@ -223,8 +254,10 @@ function RouteSection({
               />
             </div>
             <div className="space-y-1 min-w-[90px]">
-              <label className="block text-xs text-gray-400">Status</label>
+              <label htmlFor={`${fieldId}-status`} className="block text-xs text-gray-400">Status</label>
               <select
+                id={`${fieldId}-status`}
+                aria-label={`Initial status for ${route.name}`}
                 value={logStatus}
                 onChange={(e) => setStatus(e.target.value as Status)}
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus:outline-none focus:border-red-500"
@@ -285,7 +318,7 @@ function RouteSection({
           </div>
         ))}
       </div>
-    </section>
+    </ProgressionSection>
   );
 }
 
@@ -379,6 +412,8 @@ export default function Tracker() {
         ))}
       </dl>
 
+      <RunAnalytics encounters={run.encounters} />
+
       <div className="space-y-6">
         <h2 className="text-lg font-semibold text-white">Progression</h2>
         {pack.progression.map((segment, index) => {
@@ -405,16 +440,11 @@ export default function Tracker() {
           const boss = bossesById.get(segment.bossId);
           if (!boss) return null;
           return (
-            <section
-              key={`boss-${segment.bossId}-${index}`}
-              className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50"
+            <ProgressionSection
+              key={`${run.id}-boss-${segment.bossId}-${index}`}
+              title={boss.name}
+              location={boss.location}
             >
-              <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
-                <h3 className="font-semibold text-white">{boss.name}</h3>
-                {boss.location ? (
-                  <p className="text-gray-400 text-sm">{boss.location}</p>
-                ) : null}
-              </div>
               <div className="p-4 overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
@@ -451,7 +481,7 @@ export default function Tracker() {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </ProgressionSection>
           );
         })}
       </div>
