@@ -2,6 +2,8 @@ export interface RouteDef {
   id: string;
   name: string;
   catchPool?: string[];
+  /** Documented reason an area intentionally has no encounters. */
+  uncapturableReason?: string;
   notes?: string;
   subsection?: string;
 }

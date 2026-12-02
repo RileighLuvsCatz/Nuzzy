@@ -12,9 +12,10 @@ Object.assign(globalThis, {
 });
 globalThis.fetch = async () => ({ ok: false });
 const { createRoot } = await import('react-dom/client');
-const { MemoryRouter } = await import('react-router-dom');
+const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const { default: Navbar } = await import('../src/components/NavBar.tsx');
 const { default: Sprite } = await import('../src/components/PokemonSprite.tsx');
+const { default: Landing } = await import('../src/pages/Landing.tsx');
 const { default: Tracker } = await import('../src/pages/Tracker.tsx');
 const { default: Box } = await import('../src/pages/Box.tsx');
 const { default: Graveyard } = await import('../src/pages/Graveyard.tsx');
@@ -28,7 +29,7 @@ async function render(element) {
 }
 async function click(element) {
   assert.ok(element);
-  await act(async () => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+  await act(async () => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
 }
 function run(name) {
   return storage.createRun({ name, gameId: 'emerald' });
@@ -229,7 +230,7 @@ test('tracker totals start at zero and update after logging and status changes',
   const summary = container.querySelector('dl[aria-label="Encounter totals"]');
   assert.ok(summary.compareDocumentPosition(container.querySelector('h2')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(summary.getAttribute('aria-live'), 'polite');
-  const starter = container.querySelector('section');
+  const starter = container.querySelector('h3').closest('section');
   await changeValue(starter.querySelector('input'), 'Leaf');
   await click([...starter.querySelectorAll('button')].find(button => button.textContent === 'Log'));
   assert.deepEqual(trackerTotals(), { Team: 1, Boxed: 0, Dead: 0, Total: 1 });
@@ -239,6 +240,9 @@ test('tracker totals start at zero and update after logging and status changes',
   await changeValue(status(), 'Dead');
   assert.deepEqual(trackerTotals(), { Team: 0, Boxed: 0, Dead: 1, Total: 1 });
   assert.equal(storage.loadActiveRun().encounters[0].status, 'Dead');
+  const analytics = [...container.querySelectorAll('section')].find(section => section.querySelector('h2')?.textContent === 'Run analytics');
+  assert.match(analytics.textContent, /100%/);
+  assert.match(analytics.textContent, /\(1 each\)/);
   await act(async () => root.unmount());
   root = undefined;
   await render(h(Tracker));
@@ -385,4 +389,103 @@ test('tracker has associated unique route labels and supports nickname Enter log
   assert.equal(storage.loadActiveRun().encounters[0].nickname, 'Ember');
   assert.equal(storage.loadActiveRun().encounters[0].status, 'Boxed');
   assert.equal(starter.querySelector('select').getAttribute('aria-label'), 'Status for Ember');
+});
+
+test('Tracker analytics updates on status, deletion, switching and remount without writing on render', async () => {
+  const first = run('Analytics adventure');
+  first.encounters = [
+    { id: 'a', routeId: 'r1', pokemon: 'Abra', nickname: 'A', status: 'Team' },
+    { id: 'z', routeId: 'r2', pokemon: 'Zubat', nickname: 'Z', status: 'Dead' },
+  ];
+  const second = run('Empty adventure');
+  storage.saveRun(second);
+  storage.saveRun(first);
+  const before = localStorage.getItem('nuzzy_run_library');
+  await render(h(Tracker));
+  const analytics = () => [...container.querySelectorAll('section')].find(section => section.querySelector('h2')?.textContent === 'Run analytics');
+  assert.match(analytics().textContent, /50%/);
+  assert.match(analytics().textContent, /Tied: Abra, Zubat \(1 each\)/);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  await act(async () => storage.saveRun({ ...first, encounters: first.encounters.map(e => ({ ...e, status: 'Dead' })) }));
+  assert.match(analytics().textContent, /100%/);
+  await act(async () => storage.saveRun({ ...first, encounters: [first.encounters[0]] }));
+  assert.match(analytics().textContent, /0%/);
+  assert.match(analytics().textContent, /Abra \(1 each\)/);
+  assert.doesNotMatch(analytics().textContent, /Zubat|Tied:/);
+  await act(async () => root.unmount());
+  root = undefined;
+  await render(h(Tracker));
+  assert.match(analytics().textContent, /Abra \(1 each\)/);
+  await act(async () => storage.setActiveRun(second.id));
+  assert.match(analytics().textContent, /Not available — no encounters/);
+  assert.match(analytics().textContent, /No encounters yet/);
+});
+
+for (const activeRunId of [null, 'missing-run']) {
+  test(`Landing resumes a selected save in Tracker with active ID ${activeRunId}`, async () => {
+    const first = { ...run('Older adventure'), gameTitle: 'Pokémon Emerald', createdAt: '2026-01-01T00:00:00.000Z', encounters: [
+      { id: 'saved-catch', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Team' },
+    ] };
+    const second = { ...run('Newer adventure'), createdAt: '2026-02-01T00:00:00.000Z' };
+    localStorage.setItem('nuzzy_run_library', JSON.stringify({
+      schemaVersion: 2, runs: [first, second], activeRunId,
+    }));
+    const before = localStorage.getItem('nuzzy_run_library');
+    await render(h(Routes, null,
+      h(Route, { path: '/', element: h(Landing) }),
+      h(Route, { path: '/tracker', element: h(Tracker) }),
+    ));
+    assert.match(container.textContent, /Resume a saved run/);
+    assert.doesNotMatch(container.textContent, /navbar|Load Run/);
+    assert.ok(container.querySelector('a[href="/new-run"]'));
+    const links = [...container.querySelectorAll('a[href="/tracker"]')];
+    assert.equal(links.length, 2);
+    assert.match(links[0].textContent, /Newer adventure/);
+    assert.match(links[0].textContent, /emerald/);
+    assert.match(links[1].textContent, /Older adventure/);
+    assert.match(links[1].textContent, /Pokémon Emerald/);
+    assert.ok(links[1].textContent.includes(new Date(first.createdAt).toLocaleDateString()));
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    links[1].focus();
+    assert.equal(document.activeElement, links[1]);
+    await click(links[1]);
+    assert.match(container.querySelector('h1').textContent, /Older adventure/);
+    assert.match(container.textContent, /Pup/);
+    assert.deepEqual(storage.loadActiveRun(), first);
+    assert.deepEqual(storage.listRuns(), [first, second]);
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(Landing));
+    assert.equal(container.querySelector('a[href="/tracker"]').textContent, 'Continue Older adventure');
+    assert.doesNotMatch(container.textContent, /Resume a saved run/);
+  });
+}
+
+test('Landing offers new-run creation without writing an empty library', async () => {
+  await render(h(Landing));
+  assert.ok(container.querySelector('a[href="/new-run"]'));
+  assert.equal(container.querySelector('a[href="/tracker"]'), null);
+  assert.doesNotMatch(container.textContent, /Resume a saved run|navbar|Load Run/);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), null);
+});
+
+test('sprite remount retries a temporary outage and then reuses its successful URL', async () => {
+  let calls = 0;
+  const species = 'Sprite outage recovery';
+  globalThis.fetch = async () => { calls++; throw new Error('offline'); };
+  await render(h(Sprite, { species }));
+  assert.equal(container.textContent, '?');
+  assert.equal(calls, 1); // StrictMode shares the in-flight request.
+  await render(null);
+  globalThis.fetch = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ sprites: { front_default: '/recovery.png' } }) };
+  };
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
+  await render(null);
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
 });
