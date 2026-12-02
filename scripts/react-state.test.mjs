@@ -315,6 +315,134 @@ for (const Page of [Tracker, Box, Graveyard]) {
   });
 }
 
+
+function editForm() {
+  return container.querySelector('form[aria-label^="Edit encounter"]');
+}
+function editRoute() {
+  return [...container.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === 'Route 101');
+}
+async function submitEdit() {
+  await act(async () => editForm().dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+}
+
+for (const status of ['Team', 'Boxed', 'Dead']) {
+  test(`editing a ${status} encounter persists by ID and updates shared views`, async () => {
+    const target = { id: 'target', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Twin', status };
+    const first = { ...run('First'), encounters: [target, { ...target, id: 'keep' }] };
+    const second = { ...run('Second'), encounters: [target] };
+    storage.saveRun(second);
+    storage.saveRun(first);
+    await render(h('div', null, h(Tracker), h(Box), h(Graveyard)));
+    const before = localStorage.getItem('nuzzy_run_library');
+    await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+    assert.equal(editForm().querySelector('select').value, 'Poochyena');
+    assert.equal(editForm().querySelector('input').value, 'Twin');
+    assert.equal(document.activeElement, editForm().querySelector('select'));
+    for (const control of editForm().querySelectorAll('select, input')) {
+      assert.ok(editForm().querySelector(`label[for="${control.id}"]`));
+    }
+    await changeValue(editForm().querySelector('select'), 'Wurmple');
+    await changeValue(editForm().querySelector('input'), '  Silk  ');
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    await submitEdit();
+    assert.equal(editForm(), null);
+    assert.match(document.activeElement.getAttribute('aria-label'), /Edit Silk \(Wurmple\)/);
+    const expected = { ...first, encounters: [{ ...target, pokemon: 'Wurmple', nickname: 'Silk' }, first.encounters[1]] };
+    assert.deepEqual(storage.loadActiveRun(), expected);
+    assert.deepEqual(storage.listRuns().find(item => item.id === second.id), second);
+    assert.match(editRoute().textContent, /2 encounters/);
+    assert.equal(editRoute().querySelector('[aria-label="Pokémon for Route 101"]'), null);
+    const destination = status === 'Dead' ? 'Graveyard' : 'Box';
+    await render(h(destination === 'Box' ? Box : Graveyard));
+    assert.match(container.textContent, /Silk/);
+    assert.match(container.textContent, /Wurmple/);
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(Tracker));
+    assert.match(editRoute().textContent, /Silk/);
+    assert.deepEqual(storage.loadActiveRun(), expected);
+  });
+}
+
+test('edit rejects blank nicknames, supports Cancel/Escape, and retains species outside the pool', async () => {
+  const first = { ...run('First'), encounters: [
+    { id: 'target', routeId: 'route-101', pokemon: 'Mew', nickname: 'Old', status: 'Boxed' },
+  ] };
+  storage.saveRun(first);
+  await render(h(Tracker));
+  const edit = () => editRoute().querySelector('button[aria-label^="Edit "]');
+  const before = localStorage.getItem('nuzzy_run_library');
+  for (const cancel of ['Cancel', 'Escape']) {
+    await click(edit());
+    assert.equal(editForm().querySelector('select').value, 'Mew');
+    await changeValue(editForm().querySelector('input'), '   ');
+    assert.ok(editForm().querySelector('button[type="submit"]').disabled);
+    await submitEdit();
+    assert.ok(editForm());
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    await changeValue(editForm().querySelector('input'), 'Draft');
+    if (cancel === 'Cancel') {
+      await click([...editForm().querySelectorAll('button')].find(button => button.textContent === 'Cancel'));
+    } else {
+      await act(async () => editForm().querySelector('input').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    }
+    assert.equal(editForm(), null);
+    assert.equal(document.activeElement, edit());
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  }
+  await click(edit());
+  assert.equal(editForm().querySelector('input').value, 'Old');
+  await changeValue(editForm().querySelector('input'), 'New name');
+  await submitEdit();
+  assert.deepEqual(storage.loadActiveRun().encounters[0], { ...first.encounters[0], nickname: 'New name' });
+});
+
+test('switching runs discards encounter drafts even with shared encounter IDs', async () => {
+  const encounter = { id: 'same', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Original', status: 'Team' };
+  const first = { ...run('First'), encounters: [encounter] };
+  const second = { ...run('Second'), encounters: [{ ...encounter, nickname: 'Second catch' }] };
+  storage.saveRun(second);
+  storage.saveRun(first);
+  await render(h(Tracker));
+  const before = storage.listRuns();
+  await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+  await changeValue(editForm().querySelector('input'), 'Unsaved');
+  await act(async () => storage.setActiveRun(second.id));
+  assert.equal(editForm(), null);
+  assert.match(editRoute().textContent, /Second catch/);
+  await act(async () => storage.setActiveRun(first.id));
+  assert.equal(editForm(), null);
+  assert.deepEqual(storage.listRuns(), before);
+});
+
+test('failed encounter saves retain the draft and allow retry', async () => {
+  const first = { ...run('First'), encounters: [
+    { id: 'target', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Old', status: 'Boxed' },
+  ] };
+  storage.saveRun(first);
+  await render(h(Tracker));
+  await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+  await changeValue(editForm().querySelector('input'), 'Retry name');
+  const prototype = dom.window.Storage.prototype;
+  const original = prototype.setItem;
+  prototype.setItem = function(key, value) {
+    if (key === 'nuzzy_run_library') throw new Error('quota');
+    return original.call(this, key, value);
+  };
+  try {
+    await submitEdit();
+    assert.match(editForm().querySelector('[role="alert"]').textContent, /Could not save/);
+    assert.equal(editForm().querySelector('input').value, 'Retry name');
+    assert.deepEqual(storage.loadActiveRun(), first);
+  } finally {
+    prototype.setItem = original;
+  }
+  await submitEdit();
+  assert.equal(editForm(), null);
+  assert.equal(storage.loadActiveRun().encounters[0].nickname, 'Retry name');
+});
+
 const sectionToggle = section => section.querySelector('h3 button');
 const sectionContent = section => document.getElementById(sectionToggle(section).getAttribute('aria-controls'));
 

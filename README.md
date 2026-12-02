@@ -10,8 +10,9 @@ Nuzzy is in active, early development. This overview describes features implemen
 
 - **Landing page** — Project overview, Nuzlocke basics, new-run action, a continue link when a run is active, and a saved-run picker when no run is active.
 - **Run management** — Create and name multiple runs, persist them in a versioned localStorage library, and switch between them from the navbar on Tracker, Box, and Graveyard pages. The navbar displays the active run name, truncating long names to fit.
+- **Encounter editing** — Correct a saved species or nickname from its Tracker entry. The editor starts with saved values, trims names, rejects blank nicknames, and preserves the encounter ID, route, and status. Cancel/Escape discards the draft; save updates Box and Graveyard through the run library.
 - **Encounter deletion** — Delete a mistaken log from its Tracker entry after a named confirmation. Route counts, Box, and Graveyard update from the saved run; Cancel or Escape keeps the encounter.
-- **Logged route display** — Once a route has an encounter, its logging form (Pokémon dropdown, nickname input, initial status, and Log button) is hidden. Saved encounters keep their status and Delete controls. Deleting the last encounter restores the form.
+- **Logged route display** — Once a route has an encounter, its logging form (Pokémon dropdown, nickname input, initial status, and Log button) is hidden. Saved encounters keep their status, Edit, and Delete controls. Deleting the last encounter restores the form.
 - **Progression tracker** — Routes and boss fights in game order, species selection from route catch pools, nicknames, per-route encounter counts, and inline status changes.
 - **Collapsible progression** — Activate a route or boss heading with a click, Enter, or Space to hide/show its contents. Route names/counts and boss names/locations stay visible. All sections start expanded; drafts survive toggling. Expansion resets when switching runs or reopening Tracker.
 - **Keyboard accessibility** — Tracker has run → progression → route/boss headings and associated, route-specific logging labels. Load Run exposes its expanded state, supports Escape with focus return, and keeps native Tab/Enter/Space navigation. The current navigation tab is announced as the current page.
@@ -41,7 +42,7 @@ Selectable packs contain route, boss, and progression data; this is not a claim 
 
 ### Known gaps
 
-Encounter species/nicknames cannot yet be edited. Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run rename/delete actions and backup export/import are also absent. Landing, Tracker, Box, and Graveyard offer a saved-run picker when no run is active. Type analysis can be incomplete after failed lookups. Sprite lookup failures show a placeholder; temporary errors retry when the sprite mounts again rather than polling in the background.
+Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run rename/delete actions and backup export/import are also absent. Landing, Tracker, Box, and Graveyard offer a saved-run picker when no run is active. Type analysis can be incomplete after failed lookups. Sprite lookup failures show a placeholder; temporary errors retry when the sprite mounts again rather than polling in the background.
 
 See [GitHub Issues](https://github.com/RileighLuvsCatz/Nuzzy/issues) for current status and acceptance criteria; the roadmap below is a direction, not a second task-status tracker.
 

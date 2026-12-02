@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addEncounter, changeEncounterStatus, deleteEncounter } from "../src/run/encounters.ts";
+import { addEncounter, changeEncounterStatus, deleteEncounter, editEncounter } from "../src/run/encounters.ts";
 
 function encounter(id, status = "Team") {
   return { id, routeId: "route-101", pokemon: "Poochyena", nickname: id, status };
@@ -80,4 +80,21 @@ test("oversized saves retain every member and can be corrected", () => {
   run = changeEncounterStatus(run, "team-2", "Boxed");
   run = changeEncounterStatus(run, "team-0", "Team");
   assert.equal(run.encounters.filter((item) => item.status === "Team").length, 6);
+});
+
+
+test("editing trims details, matches IDs, and preserves status, route and other records", () => {
+  for (const status of ["Team", "Boxed", "Dead"]) {
+    const original = { ...runWithTeam(6), encounters: [encounter("target", status), encounter("twin", status)] };
+    const updated = editEncounter(original, "target", { pokemon: "  Wurmple ", nickname: "  Silk  " });
+    assert.deepEqual(updated.encounters[0], { ...original.encounters[0], pokemon: "Wurmple", nickname: "Silk" });
+    assert.strictEqual(updated.encounters[1], original.encounters[1]);
+    assert.equal(original.encounters[0].pokemon, "Poochyena");
+    assert.deepEqual({ ...updated, encounters: [] }, { ...original, encounters: [] });
+    assert.strictEqual(editEncounter(updated, "missing", { pokemon: "Wurmple", nickname: "Silk" }), updated);
+    assert.strictEqual(editEncounter(updated, "target", { pokemon: "Wurmple", nickname: " Silk " }), updated);
+    for (const details of [{ pokemon: " ", nickname: "Silk" }, { pokemon: "Wurmple", nickname: " " }]) {
+      assert.strictEqual(editEncounter(updated, "target", details), updated);
+    }
+  }
 });
