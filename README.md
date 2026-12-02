@@ -9,7 +9,7 @@ Nuzzy is in active, early development. This overview describes features implemen
 ### Implemented
 
 - **Landing page** — Project overview, Nuzlocke basics, new-run action, a continue link when a run is active, and a saved-run picker when no run is active.
-- **Run management** — Create and name multiple runs, persist them in a versioned localStorage library, and switch between them from the navbar on Tracker, Box, and Graveyard pages. The navbar displays the active run name, truncating long names to fit.
+- **Run management** — Create and name multiple runs, persist them in a versioned localStorage library, and switch between them from the navbar on Tracker, Box, and Graveyard pages. The navbar displays the active run name, truncating long names to fit. Open **Load Run → Rename active run** to edit it; Save name trims surrounding whitespace and rejects blank names, while Cancel or Escape discards the draft. Renaming updates the saved-run list and page headings immediately.
 - **Encounter editing** — Correct a saved species or nickname from its Tracker entry. The editor starts with saved values, trims names, rejects blank nicknames, and preserves the encounter ID, route, and status. Cancel/Escape discards the draft; save updates Box and Graveyard through the run library.
 - **Encounter deletion** — Delete a mistaken log from its Tracker entry after a named confirmation. Route counts, Box, and Graveyard update from the saved run; Cancel or Escape keeps the encounter.
 - **Logged route display** — Once a route has an encounter, its logging form (Pokémon dropdown, nickname input, initial status, and Log button) is hidden. Saved encounters keep their status, Edit, and Delete controls. Deleting the last encounter restores the form.
@@ -43,7 +43,7 @@ Selectable packs contain route, boss, and progression data; this is not a claim 
 
 ### Known gaps
 
-Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run rename/delete actions and backup import are also absent. Landing, Tracker, Box, and Graveyard offer a saved-run picker when no run is active. Type analysis can be incomplete after failed lookups. Sprite lookup failures show a placeholder; temporary errors retry when the sprite mounts again rather than polling in the background.
+Route logging is limited to empty routes; older multiple-encounter saves remain readable. Run deletion and backup import are also absent. Landing, Tracker, Box, and Graveyard offer a saved-run picker when no run is active. Type analysis can be incomplete after failed lookups. Sprite lookup failures show a placeholder; temporary errors retry when the sprite mounts again rather than polling in the background.
 
 See [GitHub Issues](https://github.com/RileighLuvsCatz/Nuzzy/issues) for current status and acceptance criteria; the roadmap below is a direction, not a second task-status tracker.
 

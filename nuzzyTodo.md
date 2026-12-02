@@ -11,7 +11,7 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 through `@tailwindcss/vite`, Ty
 ### Implemented behavior
 
 - Landing page with project overview, rules, new-run action, active-run continuation, and saved-run recovery when no run is active.
-- Multiple named local runs, navbar switching, and legacy-save migration.
+- Multiple named local runs, navbar switching, active-run renaming, and legacy-save migration.
 - Tracker uses an h1 run heading, h2 Progression heading, and h3 route/boss headings. Visible logging labels target unique control IDs; accessible names identify the route. Load Run is a disclosure of ordinary buttons: Enter/Space toggles it, Tab moves through saves, Escape closes it and restores trigger focus, and selection returns focus to the trigger. Navigation links mark the current page with `aria-current`.
 - Progression-ordered routes and boss tables; encounters use route catch pools and require a nickname when logged.
 - `Team` / `Boxed` / `Dead` statuses, inline tracker status changes, Team/Box transfers, and a six-member Team guard shared between logging and transfers.
@@ -66,7 +66,9 @@ All sections initially expand, keeping new routes and reference tables available
 
 Keyboard verification for #7: in a local browser QA run, Enter collapsed Starter, Tab moved directly to Littleroot Town, Space reopened Starter and collapsed May's reference table, and Enter reopened May. Collapsed route headings/counts and boss headings/locations remained in the accessibility tree; hidden forms/tables were absent. Automated component tests additionally cover retained drafts, unique targets, independent toggles, logging/deletion after reopening, no storage writes, and run-switch/remount resets. Screenshot capture was unavailable.
 
-Pages read the active run from storage into component state. Tracker and Box persist run changes via effects; Graveyard is read-only. Navbar switching calls `setActiveRun` then navigates to `/tracker` with `location.state` to trigger a reload. There is no shared run context/store or cross-tab storage-event subscription.
+Pages and Navbar subscribe to a stable active-run snapshot through `useActiveRun` and `useSyncExternalStore`. Writes notify subscribers in the same tab, and storage events refresh other tabs. Updates use `updateActiveRun`, which rejects a handler belonging to a run that is no longer active. Navbar switching calls `setActiveRun` then navigates to `/tracker`.
+
+The Load Run menu offers **Rename active run** when a run is active. Its labeled form starts with the saved name, trims whitespace on submit, and rejects blank names with an inline error. It updates only `name` through the existing guarded persistence path and refreshes the menu list, so navbar and page headings follow immediately. Cancel, Escape, or closing the menu discards the draft; Save/Cancel/Escape return focus to the rename button. Keying the form by run ID clears drafts on run switches. Run identity, encounters, timestamps, and schema are unchanged.
 
 `App.tsx` shows the navbar only on `/tracker`, `/box`, and `/graveyard`. It is deliberately absent on `/` and `/new-run`; the landing page provides its own saved-run picker when no run is active, activating the chosen save before navigating to `/tracker`. Hosting must route SPA deep links back to `index.html`.
 
