@@ -10,16 +10,18 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 through `@tailwindcss/vite`, Ty
 
 ### Implemented behavior
 
-- Landing page with project overview, rules, new-run action, and active-run continuation.
+- Landing page with project overview, rules, new-run action, active-run continuation, and saved-run recovery when no run is active.
 - Multiple named local runs, navbar switching, and legacy-save migration.
+- Tracker uses an h1 run heading, h2 Progression heading, and h3 route/boss headings. Visible logging labels target unique control IDs; accessible names identify the route. Load Run is a disclosure of ordinary buttons: Enter/Space toggles it, Tab moves through saves, Escape closes it and restores trigger focus, and selection returns focus to the trigger. Navigation links mark the current page with `aria-current`.
 - Progression-ordered routes and boss tables; encounters use route catch pools and require a nickname when logged.
 - `Team` / `Boxed` / `Dead` statuses, inline tracker status changes, Team/Box transfers, and a six-member Team guard shared between logging and transfers.
+- Tracker run analytics derived from saved encounters: total, current deaths, Dead/all death rate, and all most-common species ties. Empty runs explicitly have no rate or leading species. Includes Team, Boxed, and Dead records; changes/deletions and run switches update the summary without storing derived data.
 - Box page with type badges and Team defensive/STAB analysis.
 - Graveyard listing Dead encounters in the active run, including encounter location.
 - Sprites fetched through PokéAPI, cached in memory/localStorage, and reused across encounter and boss entries.
 - Selectable Emerald, Diamond, Pearl, Platinum, HeartGold, and SoulSilver packs. Emerald Seaglass is registered but disabled and incomplete.
 
-Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Species/nickname editing is absent. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. `deleteRun` exists only as a storage API. Graveyard has no death notes/timestamps. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
+Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Tracker exposes species/nickname editing with prefilled fields, trimmed nonempty names, and Cancel/Escape; saving preserves encounter ID, route, status, and other fields. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. `deleteRun` exists only as a storage API. Graveyard has no death notes/timestamps. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
 
 ## Architecture
 
@@ -32,7 +34,7 @@ flowchart TD
     App --> Box["Box /box"]
     App --> Graveyard["Graveyard /graveyard"]
     App --> Navbar["NavBar on Tracker, Box, Graveyard"]
-    Landing -->|"listRuns / loadActiveRun"| Storage["run/storage.ts"]
+    Landing -->|"listRuns / loadActiveRun / setActiveRun"| Storage["run/storage.ts"]
     NewRun -->|"createRun / saveRun"| Storage
     Navbar -->|"listRuns / setActiveRun"| Storage
     Tracker -->|"loadActiveRun / saveRun"| Storage
@@ -58,9 +60,15 @@ flowchart TD
 
 ### State and navigation
 
+Tracker wraps every route and boss in a shared `ProgressionSection`. Its heading contains a native button with `aria-expanded`, a unique `aria-controls` target, a disclosure arrow, and a visible keyboard-focus outline. Enter/Space or a click toggles the content's `hidden` attribute. Route names and encounter counts, plus boss names and locations, remain visible. Hidden content stays mounted to retain species, nickname, status, and confirmation drafts during toggling, while leaving the tab order and accessibility tree. Toggling only changes component state and does not write run data.
+
+All sections initially expand, keeping new routes and reference tables available without inferring completion from catches (the model stores no boss completion). Collapse earlier sections to shorten the page. Each section is keyed by run ID and progression occurrence, including repeated boss IDs; switching runs or remounting Tracker resets expansion and route drafts.
+
+Keyboard verification for #7: in a local browser QA run, Enter collapsed Starter, Tab moved directly to Littleroot Town, Space reopened Starter and collapsed May's reference table, and Enter reopened May. Collapsed route headings/counts and boss headings/locations remained in the accessibility tree; hidden forms/tables were absent. Automated component tests additionally cover retained drafts, unique targets, independent toggles, logging/deletion after reopening, no storage writes, and run-switch/remount resets. Screenshot capture was unavailable.
+
 Pages read the active run from storage into component state. Tracker and Box persist run changes via effects; Graveyard is read-only. Navbar switching calls `setActiveRun` then navigates to `/tracker` with `location.state` to trigger a reload. There is no shared run context/store or cross-tab storage-event subscription.
 
-`App.tsx` shows the navbar only on `/tracker`, `/box`, and `/graveyard`. It is deliberately absent on `/` and `/new-run`; the landing page's instruction to use that hidden control when no run is active is the bug tracked in #1. Hosting must route SPA deep links back to `index.html`.
+`App.tsx` shows the navbar only on `/tracker`, `/box`, and `/graveyard`. It is deliberately absent on `/` and `/new-run`; the landing page provides its own saved-run picker when no run is active, activating the chosen save before navigating to `/tracker`. Hosting must route SPA deep links back to `index.html`.
 
 ## Folder Layout
 
@@ -145,6 +153,7 @@ interface RouteDef {
   id: string;
   name: string;
   catchPool?: string[];
+  uncapturableReason?: string; // documented intentional absence of encounters
   notes?: string;
   subsection?: string;
 }
@@ -179,7 +188,11 @@ The model has no per-game type ruleset yet (#17). Boss typings come from pack da
 
 ### Encounter mutation rules
 
-`src/run/encounters.ts` exposes `TEAM_LIMIT`, `TEAM_FULL_MESSAGE`, `isTeamFull`, `addEncounter`, `deleteEncounter`, and `changeEncounterStatus`. `deleteEncounter` removes the matching encounter ID without changing other records; a missing ID returns the original run. Additions/promotions to Team are rejected when six or more members are already on Team. Boxed and Dead additions remain possible. Oversized legacy saves are not truncated, and moving members out of Team frees slots. These helpers guard UI mutations; `saveRun` itself does not enforce the Team limit.
+`src/run/encounters.ts` exposes `TEAM_LIMIT`, `TEAM_FULL_MESSAGE`, `isTeamFull`, `addEncounter`, `deleteEncounter`, `editEncounter`, and `changeEncounterStatus`. `deleteEncounter` removes the matching encounter ID without changing other records; a missing ID returns the original run. Additions/promotions to Team are rejected when six or more members are already on Team. Boxed and Dead additions remain possible. Oversized legacy saves are not truncated, and moving members out of Team frees slots. These helpers guard UI mutations; `saveRun` itself does not enforce the Team limit.
+
+`editEncounter` changes only trimmed species/nickname by encounter ID; invalid, missing-ID, or unchanged edits return the original run. Tracker edits use the existing guarded `useActiveRun` update and library subscription, so Box/Graveyard reflect saved corrections. The species picker includes the saved species even when absent from the current catch pool (including routes with no pool); all other options come from that route. Drafts are local until submit, discarded on Cancel/Escape or run switch, and kept with an alert after a failed storage write for retry. Opening focuses the species picker; save/cancel returns focus to Edit. The separate new-encounter logging form remains hidden for occupied routes. No schema changes or migration are needed.
+
+Regression checks cover all statuses, duplicate names, ID isolation, other-save preservation, persistence after remount, shared view updates, legacy out-of-pool species, blank rejection, Cancel/Escape/focus, run switches with shared encounter IDs, and failed-save retry. Browser keyboard/layout and screen-reader checks remain manual QA: Tab to Edit, verify saved field values, change species/nickname, submit with Enter, cancel with Escape, and confirm focus returns and Box/Graveyard show the saved correction.
 
 Tracker defaults a new log to Boxed when Team is full. Its status selector can move an existing Team encounter to Boxed or Dead; promotion back to Team is exposed on the Box page. The six-member fix is already merged (#27 via PR #29), not pending roadmap work.
 
@@ -191,7 +204,7 @@ Run data is local to the browser/origin. Clearing browser storage removes it. Lo
 |---|---|
 | `nuzzy_run_library` | Primary `RunLibrary`, schema 2 |
 | `nuzzy_run` | Legacy single run, migrated when no readable library is found |
-| `nuzzy:poke-sprites:v1` | Sprite lookup cache, separate from run data |
+| `nuzzy:poke-sprites:v2` | Sprite lookup cache, separate from run data; reuses successful v1 entries |
 | `nuzzy:poke-types:v1` | Species type cache, separate from run data |
 
 ```ts
@@ -226,7 +239,11 @@ An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when
 
 ## Reference Data and Caching
 
-`pokemonSprites.ts` normalizes a display name to a PokéAPI slug, deduplicates concurrent sprite requests, and caches results. Failed lookups are currently persisted as `null`, so temporary failures can become sticky (#13). `PokemonSprite` displays a loading placeholder and `?` on failure.
+`pokemonSprites.ts` normalizes trimmed names and curly apostrophes, with explicit PokéAPI aliases for the punctuation-sensitive names in current packs (Farfetch’d, Mr. Mime, Mime Jr., Nidoran♀/♂, Ho-Oh). Current packs do not contain explicitly named alternate forms. The slug helper is also used by type lookups.
+
+Concurrent sprite requests are deduplicated. Successful URLs, HTTP 404s, and explicit `front_default: null` responses are cached in memory and `nuzzy:poke-sprites:v2`. Network errors, other HTTP errors (including rate limits), JSON errors and malformed sprite fields are not cached, allowing later lookups to recover. Existing v1 successes are reused; v1 nulls are ignored because they may represent temporary errors. Invalid cache shapes/entries and unavailable storage are tolerated; run-library storage is untouched. `PokemonSprite` shows a loading placeholder and `?` on failure. Remounting retries temporary failures; there is no background polling or automatic refresh of an already displayed placeholder. Confirmed missing results remain cached.
+
+Sprite regression tests cover pack aliases, v1 recovery, v2 missing-result persistence, corrupt caches, fetch/JSON/HTTP failures, concurrent success/failure deduplication and memory caching when storage fails. The component suite verifies recovery after remount under StrictMode. Real-network availability and visual browser behavior are not covered by these mocked tests.
 
 `pokemonTypes.ts` uses a separate type cache and fetch path. Empty results from failures are cached in memory; successful results are persisted. Box analysis does not clearly label unresolved team members (#18).
 
@@ -238,7 +255,7 @@ An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when
 2. Create `src/data/games/<game-id>/routes.json`, `bosses.json`, and `progression.ts` using the types above. Catch pools are needed for logging; areas without pools currently render a no-data message, not a form.
 3. Import those files in `src/data/games/index.ts`, compose a pack with `satisfies GamePack`, define its ID, and add it to `GAME_REGISTRY`.
 4. Add a `GAME_OPTIONS` entry. Keep `disabled: true` until data coverage and representative QA are complete; registry membership alone does not enable run creation.
-5. Check unique route/boss IDs, valid progression references, repeated segments, empty catch pools, and boss data. Repeatable validation/CI is still planned in #14; there is no `validate:games` npm command today. Tracker silently skips missing progression references, so a successful build is not data validation.
+5. Check unique route/boss IDs, valid progression references, repeated segments, empty catch pools, and boss data. Run `npm run validate:games` (also included in `npm test`) for repeatable structural checks across every registered pack. Missing catch pools are reported separately; documented `uncapturableReason` areas are listed independently. New repeats fail unless an exact, reasoned exception is added. See `docs/game-pack-validation.md`. Tracker still skips missing progression references at runtime, so run this check before merging data changes.
 6. Spot-check early, middle, and late progression plus encounters, bosses, statuses, Box, and Graveyard; then enable the picker option.
 
 Emerald Seaglass currently has only ten routes, one boss, and no route catch pools. It needs completion and verification, not just removal of `disabled: true` (#2). Platinum repeats the `b6` boss segment; verify whether the fights are distinct before changing it (#15).
@@ -267,7 +284,7 @@ Keep acceptance criteria and completion state in [GitHub Issues](https://github.
 ### Data and reference reliability
 
 - [#13 — Sprite forms and transient-error recovery](https://github.com/RileighLuvsCatz/Nuzzy/issues/13).
-- [#14 — Repeatable game-pack validation](https://github.com/RileighLuvsCatz/Nuzzy/issues/14).
+- [#14 — Repeatable game-pack validation](https://github.com/RileighLuvsCatz/Nuzzy/issues/14): `npm run validate:games`, integrated into `npm test`; see `docs/game-pack-validation.md`.
 - [#15 — Verify Platinum's repeated `b6`](https://github.com/RileighLuvsCatz/Nuzzy/issues/15); distinguish fights or remove a confirmed duplicate.
 
 ### Death log and type analysis
@@ -323,3 +340,19 @@ Baseline for this refresh, reviewed from main commit `f8e62b52f978d9f03a15ccf4d0
 - Read-only structural review of all registered packs found no duplicate route/boss IDs or unresolved progression references, but confirmed Platinum's repeated `b6` and missing catch pools. This was not canonical gameplay-data verification or a replacement for #14.
 
 No dependency upgrades, gameplay fixes, or UI implementation changes are part of this documentation refresh. Browser interaction QA remains necessary when tackling those issues.
+
+### Run analytics verification
+
+Issue #21 adds a summary on Tracker using `run/analytics.ts` and `components/RunAnalytics.tsx`. Species are grouped by saved species name (trimmed), across every status; all tied leaders are listed alphabetically. Death rate is displayed to at most one decimal percentage point, with no denominator reported as unavailable. The existing encounter totals remain available. No persisted fields or schema versions change, and no timestamps or streaks are inferred. Pure tests cover empty, tied, single-winner, all-alive, all-dead and fractional rates; the component suite covers summary updates, active-run switching, remounts and read-only rendering. Manual responsive and screen-reader QA remains to be performed.
+
+### Tracker and run-picker keyboard QA (#8)
+
+Checked on 2026-12-02 in the local in-app browser with a separate Emerald run named `Issue 8 keyboard QA`; existing saves were preserved.
+
+1. Focus Load Run and press Enter. Its expanded state becomes true; Tab reaches the first saved-run button.
+2. Press Escape from a saved-run button. The list disappears, expanded state becomes false, and focus returns to Load Run. No save is changed.
+3. Press Space to reopen, then Tab and Enter to select a save. The list closes and Load Run retains focus. Repeat with an older save to verify Tracker changes to that run.
+4. Tab through Tracker, Box, and Graveyard navigation to Starter's species select, then nickname and initial status. Native select keys work. The browser accessibility snapshot exposes `Pokémon for Starter`, `Nickname for Starter`, and `Initial status for Starter`, plus h1/h2/h3 headings.
+5. Choose Torchic, type `Ember`, choose Boxed, Shift+Tab to nickname, and press Enter. A single Boxed encounter appears, the logging controls disappear, totals update, and focus moves to the Starter heading.
+
+All five checks passed. Automated component tests additionally cover unique/associated labels across all Emerald route forms, picker dismissal without storage writes, empty-library Escape, outside-click dismissal, persisted selection, and the current-page navigation attribute. `node scripts/react-state.test.mjs` passes 24 cases; `npm test`, lint, production build (including TypeScript), and `git diff --check` pass. Existing non-failing Navbar act warnings remain in the component suite. This is targeted keyboard and accessibility-tree verification; a screen reader and a full accessibility audit were not run.

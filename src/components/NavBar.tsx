@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { listRuns, setActiveRun } from "../run/storage";
 import { useActiveRun } from "../run/useActiveRun";
@@ -19,6 +19,8 @@ export default function Navbar() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [exportError, setExportError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pickerId = useId();
 
   function toggleMenu() {
     if (!open) setRuns(listRuns());
@@ -48,6 +50,7 @@ export default function Navbar() {
   function handlePick(id: string) {
     setActiveRun(id);
     setOpen(false);
+    triggerRef.current?.focus();
     navigate("/tracker", { state: { activeRunId: id }, replace: true });
   }
 
@@ -62,13 +65,22 @@ export default function Navbar() {
             Nuzzy
           </Link>
 
-          <div ref={ref} className="relative min-w-0">
+          <div ref={ref} className="relative min-w-0" onKeyDown={(event) => {
+            if (open && event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(false);
+              triggerRef.current?.focus();
+            }
+          }}>
             <button
+              ref={triggerRef}
               type="button"
               onClick={toggleMenu}
               className="flex items-center gap-2 max-w-full text-gray-400 hover:text-white transition-colors p-1 rounded hover:bg-gray-800"
               aria-label="Load Run"
               aria-expanded={open}
+              aria-controls={pickerId}
               title="Load Run"
             >
               <svg
@@ -91,7 +103,7 @@ export default function Navbar() {
               </span>
             </button>
             {open && (
-              <div className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-7rem)] bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-50 overflow-hidden">
+              <div id={pickerId} className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-7rem)] bg-gray-800 border border-gray-700 rounded-lg shadow-lg z-50 overflow-hidden">
                 {runs.length === 0 ? (
                   <p className="px-4 py-3 text-sm text-gray-400">
                     No saved runs.
@@ -151,6 +163,7 @@ export default function Navbar() {
               <Link
                 key={tab.to}
                 to={tab.to}
+                aria-current={active ? "page" : undefined}
                 className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${
                   active
                     ? "bg-gray-800 text-white"

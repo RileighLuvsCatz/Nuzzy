@@ -12,9 +12,10 @@ Object.assign(globalThis, {
 });
 globalThis.fetch = async () => ({ ok: false });
 const { createRoot } = await import('react-dom/client');
-const { MemoryRouter } = await import('react-router-dom');
+const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const { default: Navbar } = await import('../src/components/NavBar.tsx');
 const { default: Sprite } = await import('../src/components/PokemonSprite.tsx');
+const { default: Landing } = await import('../src/pages/Landing.tsx');
 const { default: Tracker } = await import('../src/pages/Tracker.tsx');
 const { default: Box } = await import('../src/pages/Box.tsx');
 const { default: Graveyard } = await import('../src/pages/Graveyard.tsx');
@@ -28,7 +29,7 @@ async function render(element) {
 }
 async function click(element) {
   assert.ok(element);
-  await act(async () => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
+  await act(async () => element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true })));
 }
 function run(name) {
   return storage.createRun({ name, gameId: 'emerald' });
@@ -326,7 +327,7 @@ test('tracker totals start at zero and update after logging and status changes',
   const summary = container.querySelector('dl[aria-label="Encounter totals"]');
   assert.ok(summary.compareDocumentPosition(container.querySelector('h2')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(summary.getAttribute('aria-live'), 'polite');
-  const starter = container.querySelector('section');
+  const starter = container.querySelector('h3').closest('section');
   await changeValue(starter.querySelector('input'), 'Leaf');
   await click([...starter.querySelectorAll('button')].find(button => button.textContent === 'Log'));
   assert.deepEqual(trackerTotals(), { Team: 1, Boxed: 0, Dead: 0, Total: 1 });
@@ -336,6 +337,9 @@ test('tracker totals start at zero and update after logging and status changes',
   await changeValue(status(), 'Dead');
   assert.deepEqual(trackerTotals(), { Team: 0, Boxed: 0, Dead: 1, Total: 1 });
   assert.equal(storage.loadActiveRun().encounters[0].status, 'Dead');
+  const analytics = [...container.querySelectorAll('section')].find(section => section.querySelector('h2')?.textContent === 'Run analytics');
+  assert.match(analytics.textContent, /100%/);
+  assert.match(analytics.textContent, /\(1 each\)/);
   await act(async () => root.unmount());
   root = undefined;
   await render(h(Tracker));
@@ -407,3 +411,384 @@ for (const Page of [Tracker, Box, Graveyard]) {
     assert.equal(localStorage.getItem('nuzzy_run_library'), null);
   });
 }
+
+
+function editForm() {
+  return container.querySelector('form[aria-label^="Edit encounter"]');
+}
+function editRoute() {
+  return [...container.querySelectorAll('section')].find(section => section.querySelector('h3')?.textContent === 'Route 101');
+}
+async function submitEdit() {
+  await act(async () => editForm().dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+}
+
+for (const status of ['Team', 'Boxed', 'Dead']) {
+  test(`editing a ${status} encounter persists by ID and updates shared views`, async () => {
+    const target = { id: 'target', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Twin', status };
+    const first = { ...run('First'), encounters: [target, { ...target, id: 'keep' }] };
+    const second = { ...run('Second'), encounters: [target] };
+    storage.saveRun(second);
+    storage.saveRun(first);
+    await render(h('div', null, h(Tracker), h(Box), h(Graveyard)));
+    const before = localStorage.getItem('nuzzy_run_library');
+    await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+    assert.equal(editForm().querySelector('select').value, 'Poochyena');
+    assert.equal(editForm().querySelector('input').value, 'Twin');
+    assert.equal(document.activeElement, editForm().querySelector('select'));
+    for (const control of editForm().querySelectorAll('select, input')) {
+      assert.ok(editForm().querySelector(`label[for="${control.id}"]`));
+    }
+    await changeValue(editForm().querySelector('select'), 'Wurmple');
+    await changeValue(editForm().querySelector('input'), '  Silk  ');
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    await submitEdit();
+    assert.equal(editForm(), null);
+    assert.match(document.activeElement.getAttribute('aria-label'), /Edit Silk \(Wurmple\)/);
+    const expected = { ...first, encounters: [{ ...target, pokemon: 'Wurmple', nickname: 'Silk' }, first.encounters[1]] };
+    assert.deepEqual(storage.loadActiveRun(), expected);
+    assert.deepEqual(storage.listRuns().find(item => item.id === second.id), second);
+    assert.match(editRoute().textContent, /2 encounters/);
+    assert.equal(editRoute().querySelector('[aria-label="Pokémon for Route 101"]'), null);
+    const destination = status === 'Dead' ? 'Graveyard' : 'Box';
+    await render(h(destination === 'Box' ? Box : Graveyard));
+    assert.match(container.textContent, /Silk/);
+    assert.match(container.textContent, /Wurmple/);
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(Tracker));
+    assert.match(editRoute().textContent, /Silk/);
+    assert.deepEqual(storage.loadActiveRun(), expected);
+  });
+}
+
+test('edit rejects blank nicknames, supports Cancel/Escape, and retains species outside the pool', async () => {
+  const first = { ...run('First'), encounters: [
+    { id: 'target', routeId: 'route-101', pokemon: 'Mew', nickname: 'Old', status: 'Boxed' },
+  ] };
+  storage.saveRun(first);
+  await render(h(Tracker));
+  const edit = () => editRoute().querySelector('button[aria-label^="Edit "]');
+  const before = localStorage.getItem('nuzzy_run_library');
+  for (const cancel of ['Cancel', 'Escape']) {
+    await click(edit());
+    assert.equal(editForm().querySelector('select').value, 'Mew');
+    await changeValue(editForm().querySelector('input'), '   ');
+    assert.ok(editForm().querySelector('button[type="submit"]').disabled);
+    await submitEdit();
+    assert.ok(editForm());
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    await changeValue(editForm().querySelector('input'), 'Draft');
+    if (cancel === 'Cancel') {
+      await click([...editForm().querySelectorAll('button')].find(button => button.textContent === 'Cancel'));
+    } else {
+      await act(async () => editForm().querySelector('input').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    }
+    assert.equal(editForm(), null);
+    assert.equal(document.activeElement, edit());
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  }
+  await click(edit());
+  assert.equal(editForm().querySelector('input').value, 'Old');
+  await changeValue(editForm().querySelector('input'), 'New name');
+  await submitEdit();
+  assert.deepEqual(storage.loadActiveRun().encounters[0], { ...first.encounters[0], nickname: 'New name' });
+});
+
+test('switching runs discards encounter drafts even with shared encounter IDs', async () => {
+  const encounter = { id: 'same', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Original', status: 'Team' };
+  const first = { ...run('First'), encounters: [encounter] };
+  const second = { ...run('Second'), encounters: [{ ...encounter, nickname: 'Second catch' }] };
+  storage.saveRun(second);
+  storage.saveRun(first);
+  await render(h(Tracker));
+  const before = storage.listRuns();
+  await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+  await changeValue(editForm().querySelector('input'), 'Unsaved');
+  await act(async () => storage.setActiveRun(second.id));
+  assert.equal(editForm(), null);
+  assert.match(editRoute().textContent, /Second catch/);
+  await act(async () => storage.setActiveRun(first.id));
+  assert.equal(editForm(), null);
+  assert.deepEqual(storage.listRuns(), before);
+});
+
+test('failed encounter saves retain the draft and allow retry', async () => {
+  const first = { ...run('First'), encounters: [
+    { id: 'target', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Old', status: 'Boxed' },
+  ] };
+  storage.saveRun(first);
+  await render(h(Tracker));
+  await click(editRoute().querySelector('button[aria-label^="Edit "]'));
+  await changeValue(editForm().querySelector('input'), 'Retry name');
+  const prototype = dom.window.Storage.prototype;
+  const original = prototype.setItem;
+  prototype.setItem = function(key, value) {
+    if (key === 'nuzzy_run_library') throw new Error('quota');
+    return original.call(this, key, value);
+  };
+  try {
+    await submitEdit();
+    assert.match(editForm().querySelector('[role="alert"]').textContent, /Could not save/);
+    assert.equal(editForm().querySelector('input').value, 'Retry name');
+    assert.deepEqual(storage.loadActiveRun(), first);
+  } finally {
+    prototype.setItem = original;
+  }
+  await submitEdit();
+  assert.equal(editForm(), null);
+  assert.equal(storage.loadActiveRun().encounters[0].nickname, 'Retry name');
+});
+
+const sectionToggle = section => section.querySelector('h3 button');
+const sectionContent = section => document.getElementById(sectionToggle(section).getAttribute('aria-controls'));
+
+test('progression toggles retain route drafts, saved controls, counts, and boss tables without writing storage', async () => {
+  storage.saveRun(run('Collapsible adventure'));
+  await render(h(Tracker));
+  const before = localStorage.getItem('nuzzy_run_library');
+  const sections = [...container.querySelectorAll('section')].filter(section => section.querySelector('h3'));
+  const starter = sections[0];
+  const boss = sections.find(section => section.querySelector('table'));
+  for (const section of sections) {
+    assert.equal(sectionToggle(section).getAttribute('aria-expanded'), 'true');
+    assert.equal(sectionToggle(section).type, 'button');
+    assert.equal(sectionToggle(section).tabIndex, 0);
+    assert.equal(sectionContent(section).hidden, false);
+  }
+  assert.equal(new Set(sections.map(section => sectionContent(section).id)).size, sections.length);
+  await changeValue(starter.querySelector('input'), 'Leaf');
+  sectionToggle(starter).focus();
+  await click(sectionToggle(starter));
+  assert.equal(sectionToggle(starter).getAttribute('aria-expanded'), 'false');
+  assert.equal(sectionContent(starter).hidden, true);
+  assert.equal(document.activeElement, sectionToggle(starter));
+  assert.match(starter.querySelector('h3').textContent, /Starter/);
+  assert.match(starter.textContent, /0 encounters/);
+  assert.equal(sectionToggle(boss).getAttribute('aria-expanded'), 'true');
+  await click(sectionToggle(boss));
+  assert.equal(sectionContent(boss).hidden, true);
+  assert.ok(boss.querySelector('h3').textContent.trim());
+  assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  await click(sectionToggle(starter));
+  assert.equal(starter.querySelector('input').value, 'Leaf');
+  await click([...starter.querySelectorAll('button')].find(button => button.textContent === 'Log'));
+  const saved = storage.loadActiveRun();
+  await click(sectionToggle(starter));
+  assert.match(starter.textContent, /1 encounter\b/);
+  assert.equal(sectionContent(starter).hidden, true);
+  assert.deepEqual(storage.loadActiveRun(), saved);
+  await click(sectionToggle(starter));
+  assert.ok(starter.querySelector('[aria-label="Status for Leaf"]'));
+  await click(starter.querySelector('[aria-label^="Delete Leaf"]'));
+  await click([...starter.querySelectorAll('button')].find(button => button.textContent === 'Confirm delete'));
+  assert.match(starter.textContent, /0 encounters/);
+  assert.ok(starter.querySelector('input'));
+  await click(sectionToggle(boss));
+  assert.equal(sectionContent(boss).hidden, false);
+  assert.ok(boss.querySelector('tbody tr'));
+});
+
+test('progression expansion and drafts reset on run switches and remounts, including shared boss IDs', async () => {
+  const first = run('First');
+  const second = run('Second');
+  storage.saveRun(second);
+  storage.saveRun(first);
+  await render(h(Tracker));
+  const starter = () => container.querySelector('h3').closest('section');
+  const boss = () => [...container.querySelectorAll('section')].find(section => section.querySelector('table'));
+  await changeValue(starter().querySelector('input'), 'Abandoned');
+  await click(sectionToggle(starter()));
+  await click(sectionToggle(boss()));
+  await act(async () => storage.setActiveRun(second.id));
+  assert.equal(sectionContent(starter()).hidden, false);
+  assert.equal(sectionContent(boss()).hidden, false);
+  assert.equal(starter().querySelector('input').value, '');
+  await act(async () => storage.setActiveRun(first.id));
+  assert.equal(sectionContent(starter()).hidden, false);
+  assert.equal(sectionContent(boss()).hidden, false);
+  assert.equal(starter().querySelector('input').value, '');
+  await click(sectionToggle(starter()));
+  await act(async () => root.unmount());
+  root = undefined;
+  await render(h(Tracker));
+  assert.equal(sectionContent(starter()).hidden, false);
+  assert.deepEqual(storage.loadActiveRun(), first);
+  assert.deepEqual(storage.listRuns().find(item => item.id === second.id), second);
+});
+
+test('run picker exposes its disclosure, Escape restores focus, and selection persists', async () => {
+  const first = run('Keyboard first');
+  const second = run('Keyboard second');
+  storage.saveRun(first);
+  storage.saveRun(second);
+  await render(h('div', null, h(Navbar), h(Tracker)));
+  const trigger = container.querySelector('[aria-label="Load Run"]');
+  const before = localStorage.getItem('nuzzy_run_library');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  trigger.focus();
+  await click(trigger);
+  const picker = document.getElementById(trigger.getAttribute('aria-controls'));
+  assert.ok(picker);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  const pick = [...picker.querySelectorAll('button')].find(button => button.textContent.includes(first.name));
+  pick.focus();
+  await act(async () => pick.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  assert.equal(document.getElementById(picker.id), null);
+  assert.equal(document.activeElement, trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  await click(trigger);
+  await click([...document.getElementById(picker.id).querySelectorAll('button')].find(button => button.textContent.includes(first.name)));
+  assert.equal(document.activeElement, trigger);
+  assert.equal(storage.loadActiveRun().id, first.id);
+  assert.equal(container.querySelector('h1').textContent, first.name);
+  assert.equal(container.querySelector('[aria-current="page"]').textContent, 'Tracker');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  await click(trigger);
+  await act(async () => document.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+});
+
+test('empty run picker closes with Escape from its trigger', async () => {
+  await render(h(Navbar));
+  const trigger = container.querySelector('[aria-label="Load Run"]');
+  await click(trigger);
+  assert.match(container.textContent, /No saved runs/);
+  await act(async () => trigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, trigger);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), null);
+});
+
+test('tracker has associated unique route labels and supports nickname Enter logging', async () => {
+  storage.saveRun(run('Keyboard logging'));
+  await render(h(Tracker));
+  assert.equal(container.querySelectorAll('h1').length, 1);
+  assert.deepEqual([...container.querySelectorAll('h2')].map(h2 => h2.textContent), ['Run analytics', 'Progression']);
+  const progression = [...container.querySelectorAll('h2')].find(h2 => h2.textContent === 'Progression').parentElement;
+  for (const section of progression.querySelectorAll('section')) assert.ok(section.querySelector('h3'));
+  const ids = [...container.querySelectorAll('[id]')].map(element => element.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const label of container.querySelectorAll('label')) {
+    assert.ok(label.control, `Unassociated ${label.textContent} label`);
+    assert.ok(label.control.labels.length);
+  }
+  const starter = progression.querySelector('section');
+  const species = starter.querySelector('select');
+  const nickname = starter.querySelector('input');
+  const status = starter.querySelectorAll('select')[1];
+  assert.equal(species.getAttribute('aria-label'), 'Pokémon for Starter');
+  assert.equal(nickname.getAttribute('aria-label'), 'Nickname for Starter');
+  assert.equal(status.getAttribute('aria-label'), 'Initial status for Starter');
+  await changeValue(species, 'Torchic');
+  await changeValue(status, 'Boxed');
+  await changeValue(nickname, 'Ember');
+  nickname.focus();
+  await act(async () => nickname.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  assert.equal(document.activeElement, starter.querySelector('h3'));
+  assert.equal(starter.querySelector('input'), null);
+  assert.equal(storage.loadActiveRun().encounters[0].pokemon, 'Torchic');
+  assert.equal(storage.loadActiveRun().encounters[0].nickname, 'Ember');
+  assert.equal(storage.loadActiveRun().encounters[0].status, 'Boxed');
+  assert.equal(starter.querySelector('select').getAttribute('aria-label'), 'Status for Ember');
+});
+
+test('Tracker analytics updates on status, deletion, switching and remount without writing on render', async () => {
+  const first = run('Analytics adventure');
+  first.encounters = [
+    { id: 'a', routeId: 'r1', pokemon: 'Abra', nickname: 'A', status: 'Team' },
+    { id: 'z', routeId: 'r2', pokemon: 'Zubat', nickname: 'Z', status: 'Dead' },
+  ];
+  const second = run('Empty adventure');
+  storage.saveRun(second);
+  storage.saveRun(first);
+  const before = localStorage.getItem('nuzzy_run_library');
+  await render(h(Tracker));
+  const analytics = () => [...container.querySelectorAll('section')].find(section => section.querySelector('h2')?.textContent === 'Run analytics');
+  assert.match(analytics().textContent, /50%/);
+  assert.match(analytics().textContent, /Tied: Abra, Zubat \(1 each\)/);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  await act(async () => storage.saveRun({ ...first, encounters: first.encounters.map(e => ({ ...e, status: 'Dead' })) }));
+  assert.match(analytics().textContent, /100%/);
+  await act(async () => storage.saveRun({ ...first, encounters: [first.encounters[0]] }));
+  assert.match(analytics().textContent, /0%/);
+  assert.match(analytics().textContent, /Abra \(1 each\)/);
+  assert.doesNotMatch(analytics().textContent, /Zubat|Tied:/);
+  await act(async () => root.unmount());
+  root = undefined;
+  await render(h(Tracker));
+  assert.match(analytics().textContent, /Abra \(1 each\)/);
+  await act(async () => storage.setActiveRun(second.id));
+  assert.match(analytics().textContent, /Not available — no encounters/);
+  assert.match(analytics().textContent, /No encounters yet/);
+});
+
+for (const activeRunId of [null, 'missing-run']) {
+  test(`Landing resumes a selected save in Tracker with active ID ${activeRunId}`, async () => {
+    const first = { ...run('Older adventure'), gameTitle: 'Pokémon Emerald', createdAt: '2026-01-01T00:00:00.000Z', encounters: [
+      { id: 'saved-catch', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Team' },
+    ] };
+    const second = { ...run('Newer adventure'), createdAt: '2026-02-01T00:00:00.000Z' };
+    localStorage.setItem('nuzzy_run_library', JSON.stringify({
+      schemaVersion: 2, runs: [first, second], activeRunId,
+    }));
+    const before = localStorage.getItem('nuzzy_run_library');
+    await render(h(Routes, null,
+      h(Route, { path: '/', element: h(Landing) }),
+      h(Route, { path: '/tracker', element: h(Tracker) }),
+    ));
+    assert.match(container.textContent, /Resume a saved run/);
+    assert.doesNotMatch(container.textContent, /navbar|Load Run/);
+    assert.ok(container.querySelector('a[href="/new-run"]'));
+    const links = [...container.querySelectorAll('a[href="/tracker"]')];
+    assert.equal(links.length, 2);
+    assert.match(links[0].textContent, /Newer adventure/);
+    assert.match(links[0].textContent, /emerald/);
+    assert.match(links[1].textContent, /Older adventure/);
+    assert.match(links[1].textContent, /Pokémon Emerald/);
+    assert.ok(links[1].textContent.includes(new Date(first.createdAt).toLocaleDateString()));
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+    links[1].focus();
+    assert.equal(document.activeElement, links[1]);
+    await click(links[1]);
+    assert.match(container.querySelector('h1').textContent, /Older adventure/);
+    assert.match(container.textContent, /Pup/);
+    assert.deepEqual(storage.loadActiveRun(), first);
+    assert.deepEqual(storage.listRuns(), [first, second]);
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(Landing));
+    assert.equal(container.querySelector('a[href="/tracker"]').textContent, 'Continue Older adventure');
+    assert.doesNotMatch(container.textContent, /Resume a saved run/);
+  });
+}
+
+test('Landing offers new-run creation without writing an empty library', async () => {
+  await render(h(Landing));
+  assert.ok(container.querySelector('a[href="/new-run"]'));
+  assert.equal(container.querySelector('a[href="/tracker"]'), null);
+  assert.doesNotMatch(container.textContent, /Resume a saved run|navbar|Load Run/);
+  assert.equal(localStorage.getItem('nuzzy_run_library'), null);
+});
+
+test('sprite remount retries a temporary outage and then reuses its successful URL', async () => {
+  let calls = 0;
+  const species = 'Sprite outage recovery';
+  globalThis.fetch = async () => { calls++; throw new Error('offline'); };
+  await render(h(Sprite, { species }));
+  assert.equal(container.textContent, '?');
+  assert.equal(calls, 1); // StrictMode shares the in-flight request.
+  await render(null);
+  globalThis.fetch = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ sprites: { front_default: '/recovery.png' } }) };
+  };
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
+  await render(null);
+  await render(h(Sprite, { species }));
+  assert.equal(container.querySelector('img').getAttribute('src'), '/recovery.png');
+  assert.equal(calls, 2);
+});

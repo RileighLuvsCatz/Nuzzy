@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "test": "node --test scripts/*.test.mjs",
+    "test": "npm run validate:games && node --test scripts/*.test.mjs",
     "preview": "vite preview",
-    "convert:games": "node scripts/convert-game-packs.mjs"
+    "convert:games": "node scripts/convert-game-packs.mjs",
+    "validate:games": "node scripts/validate-game-packs.mjs"
   },
   "dependencies": {
     "react": "^19.2.4",
