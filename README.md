@@ -13,6 +13,7 @@ Nuzzy is in active, early development. This overview describes features implemen
 - **Encounter deletion** — Delete a mistaken log from its Tracker entry after a named confirmation. Route counts, Box, and Graveyard update from the saved run; Cancel or Escape keeps the encounter.
 - **Logged route display** — Once a route has an encounter, its logging form (Pokémon dropdown, nickname input, initial status, and Log button) is hidden. Saved encounters keep their status and Delete controls. Deleting the last encounter restores the form.
 - **Progression tracker** — Routes and boss fights in game order, species selection from route catch pools, nicknames, per-route encounter counts, and inline status changes.
+- **Keyboard accessibility** — Tracker has run → progression → route/boss headings and associated, route-specific logging labels. Load Run exposes its expanded state, supports Escape with focus return, and keeps native Tab/Enter/Space navigation. The current navigation tab is announced as the current page.
 - **Encounter totals** — Team, Boxed, Dead, and total counts above progression, updated immediately when encounters or the active run change.
 - **Encounter statuses** — `Team`, `Boxed`, and `Dead`. New Team additions and promotions are limited to six Pokémon. Full-team logging defaults to Boxed; older oversized teams remain readable and can be corrected.
 - **Boss reference** — Team tables with species, types, moves, and held items.

@@ -12,6 +12,7 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 through `@tailwindcss/vite`, Ty
 
 - Landing page with project overview, rules, new-run action, and active-run continuation.
 - Multiple named local runs, navbar switching, and legacy-save migration.
+- Tracker uses an h1 run heading, h2 Progression heading, and h3 route/boss headings. Visible logging labels target unique control IDs; accessible names identify the route. Load Run is a disclosure of ordinary buttons: Enter/Space toggles it, Tab moves through saves, Escape closes it and restores trigger focus, and selection returns focus to the trigger. Navigation links mark the current page with `aria-current`.
 - Progression-ordered routes and boss tables; encounters use route catch pools and require a nickname when logged.
 - `Team` / `Boxed` / `Dead` statuses, inline tracker status changes, Team/Box transfers, and a six-member Team guard shared between logging and transfers.
 - Box page with type badges and Team defensive/STAB analysis.
@@ -322,3 +323,16 @@ Baseline for this refresh, reviewed from main commit `f8e62b52f978d9f03a15ccf4d0
 - Read-only structural review of all registered packs found no duplicate route/boss IDs or unresolved progression references, but confirmed Platinum's repeated `b6` and missing catch pools. This was not canonical gameplay-data verification or a replacement for #14.
 
 No dependency upgrades, gameplay fixes, or UI implementation changes are part of this documentation refresh. Browser interaction QA remains necessary when tackling those issues.
+
+
+### Tracker and run-picker keyboard QA (#8)
+
+Checked on 2026-12-02 in the local in-app browser with a separate Emerald run named `Issue 8 keyboard QA`; existing saves were preserved.
+
+1. Focus Load Run and press Enter. Its expanded state becomes true; Tab reaches the first saved-run button.
+2. Press Escape from a saved-run button. The list disappears, expanded state becomes false, and focus returns to Load Run. No save is changed.
+3. Press Space to reopen, then Tab and Enter to select a save. The list closes and Load Run retains focus. Repeat with an older save to verify Tracker changes to that run.
+4. Tab through Tracker, Box, and Graveyard navigation to Starter's species select, then nickname and initial status. Native select keys work. The browser accessibility snapshot exposes `Pokémon for Starter`, `Nickname for Starter`, and `Initial status for Starter`, plus h1/h2/h3 headings.
+5. Choose Torchic, type `Ember`, choose Boxed, Shift+Tab to nickname, and press Enter. A single Boxed encounter appears, the logging controls disappear, totals update, and focus moves to the Starter heading.
+
+All five checks passed. Automated component tests additionally cover unique/associated labels across all Emerald route forms, picker dismissal without storage writes, empty-library Escape, outside-click dismissal, persisted selection, and the current-page navigation attribute. `node scripts/react-state.test.mjs` passes 24 cases; `npm test`, lint, production build (including TypeScript), and `git diff --check` pass. Existing non-failing Navbar act warnings remain in the component suite. This is targeted keyboard and accessibility-tree verification; a screen reader and a full accessibility audit were not run.

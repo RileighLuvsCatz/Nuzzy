@@ -90,6 +90,7 @@ function RouteSection({
   const [nickname, setNickname] = useState("");
   const [status, setStatus] = useState<Status>("Team");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const fieldId = useId();
   const logStatus = teamFull && status === "Team" ? "Boxed" : status;
 
   function handleLog() {
@@ -118,8 +119,9 @@ function RouteSection({
               </div>
             )}
             <div className="space-y-1 min-w-[140px] flex-1">
-              <label className="block text-xs text-gray-400">Pokémon</label>
+              <label htmlFor={`${fieldId}-species`} className="block text-xs text-gray-400">Pokémon</label>
               <select
+                id={`${fieldId}-species`}
                 value={species}
                 aria-label={`Pokémon for ${route.name}`}
                 onChange={(e) => setSpecies(e.target.value)}
@@ -133,8 +135,10 @@ function RouteSection({
               </select>
             </div>
             <div className="space-y-1 min-w-[120px] flex-1">
-              <label className="block text-xs text-gray-400">Nickname</label>
+              <label htmlFor={`${fieldId}-nickname`} className="block text-xs text-gray-400">Nickname</label>
               <input
+                id={`${fieldId}-nickname`}
+                aria-label={`Nickname for ${route.name}`}
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
@@ -144,8 +148,10 @@ function RouteSection({
               />
             </div>
             <div className="space-y-1 min-w-[90px]">
-              <label className="block text-xs text-gray-400">Status</label>
+              <label htmlFor={`${fieldId}-status`} className="block text-xs text-gray-400">Status</label>
               <select
+                id={`${fieldId}-status`}
+                aria-label={`Initial status for ${route.name}`}
                 value={logStatus}
                 onChange={(e) => setStatus(e.target.value as Status)}
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus:outline-none focus:border-red-500"
