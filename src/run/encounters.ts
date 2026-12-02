@@ -18,6 +18,24 @@ export function deleteEncounter(run: Run, encounterId: string): Run {
   return encounters.length === run.encounters.length ? run : { ...run, encounters };
 }
 
+export function editEncounter(
+  run: Run,
+  encounterId: string,
+  details: Pick<Encounter, "pokemon" | "nickname">,
+): Run {
+  const pokemon = details.pokemon.trim();
+  const nickname = details.nickname.trim();
+  const encounter = run.encounters.find((item) => item.id === encounterId);
+  if (!encounter || !pokemon || !nickname) return run;
+  if (encounter.pokemon === pokemon && encounter.nickname === nickname) return run;
+  return {
+    ...run,
+    encounters: run.encounters.map((item) =>
+      item.id === encounterId ? { ...item, pokemon, nickname } : item,
+    ),
+  };
+}
+
 export function changeEncounterStatus(
   run: Run,
   encounterId: string,

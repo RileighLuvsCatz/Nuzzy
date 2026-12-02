@@ -1,12 +1,14 @@
 import { useId, useMemo, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { Link } from "react-router-dom";
 import { getGamePack } from "../data/games";
 import { useActiveRun } from "../run/useActiveRun";
-import { addEncounter, changeEncounterStatus, deleteEncounter, isTeamFull } from "../run/encounters";
+import { addEncounter, changeEncounterStatus, deleteEncounter, editEncounter, isTeamFull } from "../run/encounters";
 import type { BossDef, RouteDef } from "../types/game";
 import type { Encounter, Status } from "../types";
 import PokemonSprite from "../components/PokemonSprite";
 import NoActiveRun from "../components/NoActiveRun";
+import RunAnalytics from "../components/RunAnalytics";
 
 const STATUS_COLORS: Record<Status, string> = {
   Team: "text-green-400",
@@ -20,6 +22,38 @@ function routeMap(routes: RouteDef[]): Map<string, RouteDef> {
 
 function bossMap(bosses: BossDef[]): Map<string, BossDef> {
   return new Map(bosses.map((b) => [b.id, b]));
+}
+
+function ProgressionSection({ title, count, location, headingRef, children }: {
+  title: string;
+  count?: number;
+  location?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const contentId = useId();
+  return (
+    <section className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50">
+      <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
+        <h3 ref={headingRef} tabIndex={-1} className="font-semibold text-white">
+          <button type="button" aria-expanded={expanded} aria-controls={contentId}
+            onClick={() => setExpanded(current => !current)}
+            className="w-full flex items-center gap-2 text-left rounded focus-visible:outline-2 focus-visible:outline-red-400">
+            <span aria-hidden="true" className={`shrink-0 border-l-6 border-l-gray-400 border-y-4 border-y-transparent transition-transform ${expanded ? "rotate-90" : ""}`} />
+            {title}
+          </button>
+        </h3>
+        {count !== undefined && (
+          <span className="text-gray-500 text-sm">
+            {count} encounter{count !== 1 ? "s" : ""}
+          </span>
+        )}
+        {location && <p className="text-gray-400 text-sm">{location}</p>}
+      </div>
+      <div id={contentId} hidden={!expanded}>{children}</div>
+    </section>
+  );
 }
 
 function DeleteEncounterAction({ encounter, routeName, onDelete }: {
@@ -70,6 +104,83 @@ function DeleteEncounterAction({ encounter, routeName, onDelete }: {
   );
 }
 
+function EditEncounterAction({ encounter, pool, onSave }: {
+  encounter: Encounter;
+  pool: string[];
+  onSave: (details: Pick<Encounter, "pokemon" | "nickname">) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [pokemon, setPokemon] = useState(encounter.pokemon);
+  const [nickname, setNickname] = useState(encounter.nickname);
+  const [error, setError] = useState("");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const speciesId = useId();
+  const nicknameId = useId();
+  const options = [...new Set([encounter.pokemon, ...pool])];
+
+  function close() {
+    setEditing(false);
+    buttonRef.current?.focus();
+  }
+
+  return (
+    <div className={editing ? "w-full space-y-2" : "shrink-0"}>
+      <button ref={buttonRef} type="button" aria-expanded={editing} aria-controls={editing ? formId : undefined}
+        aria-label={`Edit ${encounter.nickname} (${encounter.pokemon})`}
+        onClick={() => {
+          setPokemon(encounter.pokemon);
+          setNickname(encounter.nickname);
+          setError("");
+          setEditing(true);
+        }}
+        className="px-2 py-1 text-sm text-red-400 rounded hover:bg-gray-800 focus-visible:outline-2 focus-visible:outline-red-400">
+        Edit
+      </button>
+      {editing && (
+        <form id={formId} aria-label={`Edit encounter ${encounter.nickname}`}
+          className="border border-gray-700 rounded-lg p-3 flex flex-wrap items-end gap-3"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              close();
+            }
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!pokemon.trim() || !nickname.trim()) return;
+            try {
+              onSave({ pokemon, nickname });
+              close();
+            } catch {
+              setError("Could not save this encounter. Please try again.");
+            }
+          }}>
+          <div className="space-y-1 flex-1 min-w-[140px]">
+            <label htmlFor={speciesId} className="block text-xs text-gray-400">Pokémon</label>
+            <select id={speciesId} value={pokemon} autoFocus onChange={(event) => setPokemon(event.target.value)}
+              className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus-visible:outline-2 focus-visible:outline-red-400">
+              {options.map((species) => <option key={species} value={species}>{species}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1 flex-1 min-w-[120px]">
+            <label htmlFor={nicknameId} className="block text-xs text-gray-400">Nickname</label>
+            <input id={nicknameId} value={nickname} required onChange={(event) => setNickname(event.target.value)}
+              className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus-visible:outline-2 focus-visible:outline-red-400" />
+          </div>
+          {!nickname.trim() && <p className="w-full text-sm text-red-400" role="status">Enter a nickname to save.</p>}
+          {error && <p role="alert" className="w-full text-sm text-red-400">{error}</p>}
+          <button type="submit" disabled={!pokemon.trim() || !nickname.trim()}
+            className="px-3 py-1.5 text-sm text-white bg-red-700 rounded hover:bg-red-600 disabled:bg-gray-700 disabled:text-gray-500 focus-visible:outline-2 focus-visible:outline-white">Save changes</button>
+          <button type="button" onClick={close}
+            className="px-3 py-1.5 text-sm text-white bg-gray-800 rounded hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-white">Cancel</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function RouteSection({
   route,
   encounters,
@@ -77,6 +188,7 @@ function RouteSection({
   onAdd,
   onStatusChange,
   onDelete,
+  onEdit,
 }: {
   route: RouteDef;
   encounters: Encounter[];
@@ -84,12 +196,14 @@ function RouteSection({
   onAdd: (routeId: string, pokemon: string, nickname: string, status: Status) => void;
   onStatusChange: (encounterId: string, newStatus: Status) => void;
   onDelete: (encounterId: string) => void;
+  onEdit: (encounterId: string, details: Pick<Encounter, "pokemon" | "nickname">) => void;
 }) {
   const pool = route.catchPool ?? [];
   const [species, setSpecies] = useState(pool[0] ?? "");
   const [nickname, setNickname] = useState("");
   const [status, setStatus] = useState<Status>("Team");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const fieldId = useId();
   const logStatus = teamFull && status === "Team" ? "Boxed" : status;
 
   function handleLog() {
@@ -101,14 +215,7 @@ function RouteSection({
   }
 
   return (
-    <section className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50">
-      <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
-        <h3 ref={headingRef} tabIndex={-1} className="inline font-semibold text-white">{route.name}</h3>
-        <span className="text-gray-500 text-sm ml-2">
-          {encounters.length} encounter{encounters.length !== 1 ? "s" : ""}
-        </span>
-      </div>
-
+    <ProgressionSection title={route.name} count={encounters.length} headingRef={headingRef}>
       <div className="p-4 space-y-3">
         {encounters.length === 0 && (pool.length > 0 ? (
           <div className="flex flex-wrap items-end gap-2">
@@ -118,8 +225,9 @@ function RouteSection({
               </div>
             )}
             <div className="space-y-1 min-w-[140px] flex-1">
-              <label className="block text-xs text-gray-400">Pokémon</label>
+              <label htmlFor={`${fieldId}-species`} className="block text-xs text-gray-400">Pokémon</label>
               <select
+                id={`${fieldId}-species`}
                 value={species}
                 aria-label={`Pokémon for ${route.name}`}
                 onChange={(e) => setSpecies(e.target.value)}
@@ -133,8 +241,10 @@ function RouteSection({
               </select>
             </div>
             <div className="space-y-1 min-w-[120px] flex-1">
-              <label className="block text-xs text-gray-400">Nickname</label>
+              <label htmlFor={`${fieldId}-nickname`} className="block text-xs text-gray-400">Nickname</label>
               <input
+                id={`${fieldId}-nickname`}
+                aria-label={`Nickname for ${route.name}`}
                 type="text"
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
@@ -144,8 +254,10 @@ function RouteSection({
               />
             </div>
             <div className="space-y-1 min-w-[90px]">
-              <label className="block text-xs text-gray-400">Status</label>
+              <label htmlFor={`${fieldId}-status`} className="block text-xs text-gray-400">Status</label>
               <select
+                id={`${fieldId}-status`}
+                aria-label={`Initial status for ${route.name}`}
                 value={logStatus}
                 onChange={(e) => setStatus(e.target.value as Status)}
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-sm text-white focus:outline-none focus:border-red-500"
@@ -198,6 +310,7 @@ function RouteSection({
               <option value="Boxed">Boxed</option>
               <option value="Dead">Dead</option>
             </select>
+            <EditEncounterAction encounter={encounter} pool={pool} onSave={(details) => onEdit(encounter.id, details)} />
             <DeleteEncounterAction encounter={encounter} routeName={route.name} onDelete={() => {
               onDelete(encounter.id);
               headingRef.current?.focus();
@@ -205,7 +318,7 @@ function RouteSection({
           </div>
         ))}
       </div>
-    </section>
+    </ProgressionSection>
   );
 }
 
@@ -299,6 +412,8 @@ export default function Tracker() {
         ))}
       </dl>
 
+      <RunAnalytics encounters={run.encounters} />
+
       <div className="space-y-6">
         <h2 className="text-lg font-semibold text-white">Progression</h2>
         {pack.progression.map((segment, index) => {
@@ -317,6 +432,7 @@ export default function Tracker() {
                 onAdd={handleAddEncounter}
                 onStatusChange={handleStatusChange}
                 onDelete={handleDeleteEncounter}
+                onEdit={(id, details) => setRun((current) => editEncounter(current, id, details))}
               />
             );
           }
@@ -324,16 +440,11 @@ export default function Tracker() {
           const boss = bossesById.get(segment.bossId);
           if (!boss) return null;
           return (
-            <section
-              key={`boss-${segment.bossId}-${index}`}
-              className="border border-gray-800 rounded-xl overflow-hidden bg-gray-900/50"
+            <ProgressionSection
+              key={`${run.id}-boss-${segment.bossId}-${index}`}
+              title={boss.name}
+              location={boss.location}
             >
-              <div className="px-4 py-3 bg-gray-900 border-b border-gray-800">
-                <h3 className="font-semibold text-white">{boss.name}</h3>
-                {boss.location ? (
-                  <p className="text-gray-400 text-sm">{boss.location}</p>
-                ) : null}
-              </div>
               <div className="p-4 overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
@@ -370,7 +481,7 @@ export default function Tracker() {
                   </tbody>
                 </table>
               </div>
-            </section>
+            </ProgressionSection>
           );
         })}
       </div>
