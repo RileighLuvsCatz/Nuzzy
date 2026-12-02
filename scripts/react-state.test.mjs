@@ -363,8 +363,9 @@ test('tracker has associated unique route labels and supports nickname Enter log
   storage.saveRun(run('Keyboard logging'));
   await render(h(Tracker));
   assert.equal(container.querySelectorAll('h1').length, 1);
-  assert.equal(container.querySelector('h2').textContent, 'Progression');
-  for (const section of container.querySelectorAll('section')) assert.ok(section.querySelector('h3'));
+  assert.deepEqual([...container.querySelectorAll('h2')].map(h2 => h2.textContent), ['Run analytics', 'Progression']);
+  const progression = [...container.querySelectorAll('h2')].find(h2 => h2.textContent === 'Progression').parentElement;
+  for (const section of progression.querySelectorAll('section')) assert.ok(section.querySelector('h3'));
   const ids = [...container.querySelectorAll('[id]')].map(element => element.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const label of container.querySelectorAll('label')) {
