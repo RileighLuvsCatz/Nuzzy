@@ -34,7 +34,7 @@ Nuzzy is in active, early development. This overview describes features implemen
 | Pokémon SoulSilver | Selectable |
 | Pokémon Emerald Seaglass | Registered but disabled; incomplete routes, catch pools, and boss progression ([#2](https://github.com/RileighLuvsCatz/Nuzzy/issues/2)) |
 
-Selectable packs contain route, boss, and progression data; this is not a claim of complete or authoritative coverage. Repeatable validation and data review remain tracked in [#14](https://github.com/RileighLuvsCatz/Nuzzy/issues/14) and [#15](https://github.com/RileighLuvsCatz/Nuzzy/issues/15).
+Selectable packs contain route, boss, and progression data; this is not a claim of complete or authoritative coverage. `npm run validate:games` checks all registered packs, including disabled ones, and also runs before the test suite. Duplicate/blank IDs, broken progression references, and unexplained repeated segments fail the check. Missing catch pools are reported separately; areas intentionally without encounters can supply a documented `uncapturableReason`. Platinum’s known repeated `b6` is an explicit warning pending [#15](https://github.com/RileighLuvsCatz/Nuzzy/issues/15); validation does not verify canonical gameplay data. See [the validation guide](docs/game-pack-validation.md).
 
 ### Known gaps
 
@@ -48,8 +48,11 @@ See [GitHub Issues](https://github.com/RileighLuvsCatz/Nuzzy/issues) for current
 npm ci
 npm run dev
 
-# Existing encounter/team-limit regression tests
+# Validate game packs, then run regression tests
 npm test
+
+# Check game-pack structure and report catch-pool gaps
+npm run validate:games
 
 # Lint
 npm run lint
