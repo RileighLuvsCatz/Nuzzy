@@ -22,7 +22,7 @@ Nuzzy is in active, early development. This overview describes features implemen
 - **Boss reference** — Team tables with species, types, moves, and held items.
 - **Box and Team** — Dedicated view with transfers between Team and Box, type badges, and a Team count.
 - **Type analysis** — Team weaknesses, resistances, super-effective STAB coverage, and coverage gaps. This currently uses modern PokéAPI typings and a Gen VI+ chart for every game, not the selected game's rules; see [#17](https://github.com/RileighLuvsCatz/Nuzzy/issues/17). STAB coverage is based on species types, not recorded movesets.
-- **Graveyard** — Fallen Pokémon from the active run, with nickname, species, and encounter location. Death notes and timestamps are not implemented.
+- **Graveyard** — Fallen Pokémon from the active run, with nickname, species, encounter location, and editable death notes. New deaths record a date; older undated deaths stay explicitly unknown. Save trims notes, blank removes them, and Cancel/Escape discards the draft. Failed saves keep drafts for retry.
 - **Sprites** — PokéAPI lookups with explicit pack-name aliases, memory/localStorage caching, in-flight request deduplication, and a placeholder when unavailable. Temporary lookup failures retry on later lookups (including remounts); confirmed missing sprites remain cached.
 - **Run-library export** — Load Run → Export all runs downloads a versioned JSON backup of every saved run and the active-run ID, excluding sprite/type caches. See the [backup format](docs/run-library-backup.md). Import is not implemented yet.
 - **Persistence migration** — Legacy single-run saves and older encounter shapes are normalized on load.
@@ -87,7 +87,7 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 (Vite plugin), TypeScript 5.9, 
 - Make saved runs easy to resume and manage; show the active run clearly ([#1](https://github.com/RileighLuvsCatz/Nuzzy/issues/1), [#9–#12](nuzzyTodo.md#run-management)).
 - Edit/delete encounters, warn on duplicate-route catches, add totals, collapse progression sections, and improve keyboard/accessibility behavior ([#3–#8](nuzzyTodo.md#tracker-and-navigation)).
 - Harden sprites, validate game packs, and resolve Platinum's repeated boss segment ([#13–#15](nuzzyTodo.md#data-and-reference-reliability)).
-- Add death notes and make type analysis game-aware and explicit about missing data ([#16–#18](nuzzyTodo.md#death-log-and-type-analysis)).
+- Make type analysis game-aware and explicit about missing data ([#17–#18](nuzzyTodo.md#death-log-and-type-analysis)).
 - Iterate on presentation in `codex/ui-overhaul` alongside issue-scoped fixes. Branch work is not shipped until merged into `main`; preserve run persistence and behavior while changing the UI.
 
 ### Later: backups, insights, and game support

@@ -17,11 +17,11 @@ React 19, Vite 8, React Router 7, Tailwind CSS 4 through `@tailwindcss/vite`, Ty
 - `Team` / `Boxed` / `Dead` statuses, inline tracker status changes, Team/Box transfers, and a six-member Team guard shared between logging and transfers.
 - Tracker run analytics derived from saved encounters: total, current deaths, Dead/all death rate, and all most-common species ties. Empty runs explicitly have no rate or leading species. Includes Team, Boxed, and Dead records; changes/deletions and run switches update the summary without storing derived data.
 - Box page with type badges and Team defensive/STAB analysis.
-- Graveyard listing Dead encounters in the active run, including encounter location.
+- Graveyard listing Dead encounters in the active run, including encounter location, editable death notes, and recorded or unknown death dates.
 - Sprites fetched through PokéAPI, cached in memory/localStorage, and reused across encounter and boss entries.
 - Selectable Emerald, Diamond, Pearl, Platinum, HeartGold, and SoulSilver packs. Emerald Seaglass is registered but disabled and incomplete.
 
-Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Tracker exposes species/nickname editing with prefilled fields, trimmed nonempty names, and Cancel/Escape; saving preserves encounter ID, route, status, and other fields. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. Each Load Run entry offers Delete with a named confirmation warning that all its encounters will be removed. Cancel receives initial focus; Cancel or Escape restores Delete focus without writing. Closing the menu discards confirmations. Confirming calls `deleteRun` by ID, refreshes the list, and returns focus to Load Run. Storage write failures show an alert and allow retry. Graveyard has no death notes/timestamps. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
+Important boundaries: logging controls are hidden while a route has saved encounters and return after its last encounter is deleted; older multiple-encounter routes remain readable. Tracker exposes species/nickname editing with prefilled fields, trimmed nonempty names, and Cancel/Escape; saving preserves encounter ID, route, status, and other fields. Tracker encounter deletion uses a named inline confirmation with Cancel/Escape and persists removal by ID. Each Load Run entry offers Delete with a named confirmation warning that all its encounters will be removed. Cancel receives initial focus; Cancel or Escape restores Delete focus without writing. Closing the menu discards confirmations. Confirming calls `deleteRun` by ID, refreshes the list, and returns focus to Load Run. Storage write failures show an alert and allow retry. Graveyard supports death-note editing and shows recorded death dates or an explicit unknown date. Type analysis uses current PokéAPI species types and the Gen VI+ chart, regardless of game, and does not model moves, abilities, or items.
 
 ## Architecture
 
@@ -135,6 +135,8 @@ interface Encounter {
   pokemon: string;
   nickname: string;
   status: Status;
+  deathNote?: string;
+  diedAt?: string;
 }
 
 interface Run {
@@ -148,7 +150,7 @@ interface Run {
 }
 ```
 
-There is currently no catch timestamp, status history, death note, or death timestamp. Timeline analytics require new backward-compatible data, not invented history for existing records (#22).
+Death notes and recorded death dates are optional and backward compatible. There is currently no catch timestamp or status history. Timeline analytics require new backward-compatible data, not invented history for existing records (#22).
 
 ### Game pack types
 
@@ -366,3 +368,14 @@ All five checks passed. Automated component tests additionally cover unique/asso
 Open Load Run and tab to a saved run’s Delete button. Activate it with Enter or Space: the confirmation names the run, warns that encounters are removed, and initially focuses Cancel. Cancel or Escape must leave storage unchanged and return focus to Delete; Escape from the menu closes it and returns focus to Load Run. Closing/reopening the menu discards pending confirmations. Confirm deletion of an inactive save and verify the active run stays selected. Confirm deletion of an active save from Tracker, Box, or Graveyard: the first remaining library run should appear immediately; deleting the final save should offer Start a new run. Reload to verify persistence.
 
 The component suite automates these state/focus outcomes, duplicate-name ID isolation, absent/stale active IDs, and failed-write retry. Native browser keyboard behavior and screen-reader announcements still need manual QA.
+
+
+### Death details (#16)
+
+Graveyard offers Add/Edit death note on each Dead encounter. The labeled textarea starts focused and prefilled. Save trims surrounding whitespace; blank removes the note. Cancel/Escape discards the draft and returns focus to the action, as does a successful save. Failed writes show an alert, keep the draft, and allow retry. Run/encounter keys discard drafts on run switches, even when encounter IDs are shared across runs. Updates use the existing guarded active-run API and subscriptions.
+
+`editDeathNote` updates only the matching Dead encounter by ID, preserving its timestamp, identity, status, and all other records. `addEncounter` timestamps new Dead logs; `changeEncounterStatus` timestamps each transition into Dead (including a later death after a status correction). Moving away from Dead retains the note and date, and a later death retains the note while replacing the recorded date. This is the latest recorded death, not a history or inferred in-game time. Notes can be revised or removed afterward in Graveyard.
+
+Storage normalization/migration and JSON export preserve nonblank string notes and parseable string dates. Malformed optional details are omitted without losing the encounter. Existing undated deaths show “Death date unknown”; loading or editing their notes never manufactures a date. Run/library schema versions remain 1/2 because fields are optional.
+
+Automated checks cover timestamps, immutability, ID isolation, status guards, note removal, old/legacy saves, malformed optional fields, export, remount persistence, other-run preservation, labels, focus, Cancel/Escape, shared-ID switches, and failed-save retry. Manual QA: mark a Team/Boxed member Dead, open Graveyard, add a multiline note, reload, edit/clear it, cancel with Escape, and switch runs while editing. Check local date formatting, narrow-screen wrapping, keyboard focus, and screen-reader labels in a browser.
