@@ -10,7 +10,9 @@ export function isTeamFull(encounters: Encounter[]): boolean {
 
 export function addEncounter(run: Run, encounter: Encounter): Run {
   if (encounter.status === "Team" && isTeamFull(run.encounters)) return run;
-  return { ...run, encounters: [...run.encounters, encounter] };
+  return { ...run, encounters: [...run.encounters,
+    encounter.status === "Dead" && !encounter.diedAt
+      ? { ...encounter, diedAt: new Date().toISOString() } : encounter] };
 }
 
 export function deleteEncounter(run: Run, encounterId: string): Run {
@@ -47,7 +49,22 @@ export function changeEncounterStatus(
   return {
     ...run,
     encounters: run.encounters.map((item) =>
-      item.id === encounterId ? { ...item, status } : item,
+      item.id === encounterId ? {
+        ...item, status,
+        ...(status === "Dead" ? { diedAt: new Date().toISOString() } : {}),
+      } : item,
+    ),
+  };
+}
+
+export function editDeathNote(run: Run, encounterId: string, note: string): Run {
+  const encounter = run.encounters.find((item) => item.id === encounterId);
+  const deathNote = note.trim() || undefined;
+  if (!encounter || encounter.status !== "Dead" || encounter.deathNote === deathNote) return run;
+  return {
+    ...run,
+    encounters: run.encounters.map((item) =>
+      item.id === encounterId ? { ...item, deathNote } : item,
     ),
   };
 }

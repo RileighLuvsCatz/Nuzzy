@@ -6,6 +6,8 @@ export interface Encounter {
   pokemon: string;
   nickname: string;
   status: Status;
+  deathNote?: string;
+  diedAt?: string;
 }
 
 export interface Run {

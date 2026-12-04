@@ -1014,3 +1014,110 @@ test('failed run deletion keeps the save and confirmation available for retry', 
   assert.deepEqual(storage.listRuns(), []);
   assert.equal(storage.loadActiveRun(), null);
 });
+
+function deathButton() { return container.querySelector('button[aria-label^="Death note for"]'); }
+async function setNote(value) {
+  const input = container.querySelector('textarea');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+}
+async function saveNote() {
+  await act(async () => container.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+}
+function deathRun(name, details = {}) {
+  return { ...run(name), encounters: [
+    { id: 'same-id', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Dead', ...details },
+    { id: 'other', routeId: 'route-102', pokemon: 'Wurmple', nickname: 'Silk', status: 'Boxed' },
+  ] };
+}
+
+test('death details survive library loading, export, legacy migration, and malformed optional fields', () => {
+  const saved = deathRun('Notes', { deathNote: 'Last stand 🐾\nCritical hit', diedAt: '2026-12-01T10:00:00.000Z' });
+  storage.saveRun(saved);
+  assert.deepEqual(storage.loadActiveRun().encounters, saved.encounters);
+  assert.deepEqual(JSON.parse(storage.serializeRunLibrary()).runs[0].encounters, saved.encounters);
+  localStorage.clear();
+  const legacy = { ...saved, encounters: [{ ...saved.encounters[0], routeId: undefined, location: 'Route 101' }] };
+  localStorage.setItem('nuzzy_run', JSON.stringify(legacy));
+  assert.deepEqual(storage.loadActiveRun().encounters, [saved.encounters[0]]);
+  assert.equal(localStorage.getItem('nuzzy_run'), null);
+  const invalid = deathRun('Invalid', { deathNote: 5, diedAt: 'not-a-date' });
+  storage.saveRun(invalid);
+  const loaded = storage.loadActiveRun().encounters[0];
+  assert.equal(loaded.deathNote, undefined);
+  assert.equal(loaded.diedAt, undefined);
+  storage.saveRun(deathRun('Old'));
+  assert.equal(storage.loadActiveRun().encounters[0].diedAt, undefined);
+});
+
+test('Graveyard saves, edits and removes notes with focus return and persistent death dates', async () => {
+  const other = deathRun('Other', { deathNote: 'Keep me' });
+  storage.saveRun(other);
+  const saved = deathRun('Current', { diedAt: '2026-12-01T10:00:00.000Z' });
+  storage.saveRun(saved);
+  await render(h(Graveyard));
+  const before = localStorage.getItem('nuzzy_run_library');
+  assert.equal(container.querySelector('time').dateTime, saved.encounters[0].diedAt);
+  await click(deathButton());
+  assert.equal(document.activeElement, container.querySelector('textarea'));
+  const textarea = container.querySelector('textarea');
+  assert.equal(container.querySelector('label').htmlFor, textarea.id);
+  await setNote('  Critical hit 🐾\nRoxanne  ');
+  await saveNote();
+  assert.equal(container.querySelector('form'), null);
+  assert.equal(document.activeElement, deathButton());
+  assert.notEqual(localStorage.getItem('nuzzy_run_library'), before);
+  assert.deepEqual(storage.loadActiveRun().encounters[0], { ...saved.encounters[0], deathNote: 'Critical hit 🐾\nRoxanne' });
+  assert.deepEqual(storage.listRuns().find(item => item.id === other.id).encounters, other.encounters);
+  assert.deepEqual(storage.loadActiveRun().encounters[1], saved.encounters[1]);
+  await act(async () => root.unmount()); root = undefined;
+  await render(h(Graveyard));
+  assert.match(container.textContent, /Critical hit 🐾/);
+  await click(deathButton());
+  assert.equal(container.querySelector('textarea').value, 'Critical hit 🐾\nRoxanne');
+  await setNote('  '); await saveNote();
+  assert.equal(storage.loadActiveRun().encounters[0].deathNote, undefined);
+  assert.equal(storage.loadActiveRun().encounters[0].diedAt, saved.encounters[0].diedAt);
+});
+
+test('death note Cancel/Escape discard drafts; switching runs resets shared-ID editors', async () => {
+  const first = deathRun('First'); const second = deathRun('Second', { deathNote: 'Second note' });
+  storage.saveRun(second); storage.saveRun(first);
+  await render(h(Graveyard));
+  assert.match(container.textContent, /Death date unknown/);
+  const before = localStorage.getItem('nuzzy_run_library');
+  for (const method of ['cancel', 'escape']) {
+    await click(deathButton()); await setNote('Discard');
+    if (method === 'cancel') await click([...container.querySelectorAll('button')].find(b => b.textContent === 'Cancel'));
+    else await act(async () => container.querySelector('textarea').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(container.querySelector('form'), null);
+    assert.equal(document.activeElement, deathButton());
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  }
+  await click(deathButton()); await setNote('Stale draft');
+  await act(async () => storage.setActiveRun(second.id));
+  assert.equal(container.querySelector('textarea'), null);
+  await click(deathButton());
+  assert.equal(container.querySelector('textarea').value, 'Second note');
+  assert.equal(storage.listRuns().find(r => r.id === first.id).encounters[0].deathNote, undefined);
+});
+
+test('failed death-note writes keep the draft for retry and never invent an old death date', async () => {
+  storage.saveRun(deathRun('Retry'));
+  await render(h(Graveyard));
+  await click(deathButton()); await setNote('Remember Pup');
+  const original = dom.window.Storage.prototype.setItem;
+  const before = localStorage.getItem('nuzzy_run_library');
+  try {
+    dom.window.Storage.prototype.setItem = () => { throw new Error('Quota'); };
+    await saveNote();
+    assert.match(container.querySelector('[role="alert"]').textContent, /Could not save/);
+    assert.equal(container.querySelector('textarea').value, 'Remember Pup');
+    assert.equal(localStorage.getItem('nuzzy_run_library'), before);
+  } finally { dom.window.Storage.prototype.setItem = original; }
+  await saveNote();
+  assert.equal(storage.loadActiveRun().encounters[0].deathNote, 'Remember Pup');
+  assert.equal(storage.loadActiveRun().encounters[0].diedAt, undefined);
+});
