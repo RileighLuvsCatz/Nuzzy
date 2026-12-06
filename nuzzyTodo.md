@@ -227,7 +227,7 @@ interface RunLibrary {
 
 Encounter normalization preserves stable `routeId` values, or maps legacy `location`/`route` display names through the selected pack. It drops entries without a species or a resolvable route identifier, fills missing IDs, and falls back to the species for a blank nickname. The historical `Alive` value migrates to `Team`; unknown statuses also currently fall back to `Team`. This is permissive save normalization, not strict backup validation.
 
-An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when runs exist. A load does not automatically persist every normalized library record; later saves do. Run-library writes use `localStorage.setItem` without a general quota/unavailable-storage recovery UI. Sprite/type cache writes are best-effort and separately catch storage failures.
+An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when runs exist. A load does not automatically persist every normalized library record; later saves do. Run-library writes use `localStorage.setItem` without a general quota/unavailable-storage recovery UI. NewRun catches creation/save failures and shows an inline `role="alert"`; the name and game stay editable, and Begin run or Enter in the name input retries the same save flow. Navigation to Tracker happens only after `saveRun` succeeds. Failed writes leave existing library bytes and the active selection unchanged; no memory-only fallback is used. Sprite/type cache writes are best-effort and separately catch storage failures.
 
 ### Storage API
 
@@ -278,6 +278,8 @@ Keep acceptance criteria and completion state in [GitHub Issues](https://github.
 - [#8 — Accessibility](https://github.com/RileighLuvsCatz/Nuzzy/issues/8): headings, associated labels, menu expanded state, Escape, and focus return.
 
 ### Run management
+
+New-run save regression coverage simulates quota and unavailable-storage errors with two existing saves. Both click and Enter paths retain the name/game, accessible retry feedback, saved encounters, active ID and cache bytes across repeated failures. Restoring writes then retrying creates exactly one trimmed, correctly selected run and opens its Tracker; the error is absent after success and remount. These component tests mock browser storage failures; they do not constitute a native browser or screen-reader audit.
 
 - [#1 — Resume saved runs from Landing](https://github.com/RileighLuvsCatz/Nuzzy/issues/1) when no run is active; remove the hidden-navbar instruction.
 - [#9 — Active run name in navbar](https://github.com/RileighLuvsCatz/Nuzzy/issues/9).
