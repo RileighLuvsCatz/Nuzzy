@@ -6,6 +6,7 @@ import { createRun, saveRun } from "../run/storage";
 export default function NewRun() {
   const navigate = useNavigate();
   const [runName, setRunName] = useState("");
+  const [saveError, setSaveError] = useState("");
 
   const firstSelectable = GAME_OPTIONS.find((g) => !g.disabled);
   const [gameId, setGameId] = useState(firstSelectable?.id ?? "");
@@ -14,12 +15,18 @@ export default function NewRun() {
     if (!runName.trim() || !gameId) return;
     const option = GAME_OPTIONS.find((g) => g.id === gameId);
     if (option?.disabled) return;
-    const run = createRun({
-      name: runName.trim(),
-      gameId,
-      gameTitle: option?.title,
-    });
-    saveRun(run);
+    try {
+      const run = createRun({
+        name: runName.trim(),
+        gameId,
+        gameTitle: option?.title,
+      });
+      saveRun(run);
+    } catch {
+      setSaveError("Could not save your run in this browser. Your name and game selection are still here. Try Begin run again when browser storage is available.");
+      return;
+    }
+    setSaveError("");
     navigate("/tracker");
   }
 
@@ -59,6 +66,12 @@ export default function NewRun() {
           ))}
         </select>
       </div>
+
+      {saveError && (
+        <p role="alert" className="text-sm text-red-400">
+          {saveError}
+        </p>
+      )}
 
       <button
         type="button"
