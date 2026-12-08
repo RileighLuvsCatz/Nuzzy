@@ -87,29 +87,49 @@ function parseRunRecord(data: Record<string, unknown>): Run | null {
   return { id, name, gameId, gameTitle, createdAt, encounters, schemaVersion: 1 };
 }
 
-function loadLibraryRaw(): RunLibrary | null {
-  const raw = localStorage.getItem(LIBRARY_KEY);
-  if (!raw) return null;
+function parseLibraryEnvelope(raw: string): { runs: unknown[]; activeRunId: unknown } | null {
   try {
-    const data = JSON.parse(raw) as unknown;
+    const data: unknown = JSON.parse(raw);
     if (!data || typeof data !== "object") return null;
     const obj = data as Record<string, unknown>;
-    if (obj.schemaVersion !== 2) return null;
-    if (!Array.isArray(obj.runs)) return null;
-
-    const runs: Run[] = [];
-    for (const r of obj.runs) {
-      if (r && typeof r === "object") {
-        const parsed = parseRunRecord(r as Record<string, unknown>);
-        if (parsed) runs.push(parsed);
-      }
+    if (obj.schemaVersion === 2 && Array.isArray(obj.runs)) {
+      return { runs: obj.runs, activeRunId: obj.activeRunId };
     }
-    const activeRunId =
-      typeof obj.activeRunId === "string" ? obj.activeRunId : null;
-    return { schemaVersion: 2, runs, activeRunId };
-  } catch {
-    return null;
+  } catch { /* Preserve invalid JSON, including an empty stored string. */ }
+  return null;
+}
+
+/** Exact unreadable primary value, or null when missing/readable. Never migrates. */
+export function getUnreadableLibrary(): string | null {
+  const raw = localStorage.getItem(LIBRARY_KEY);
+  return raw === null || parseLibraryEnvelope(raw) ? null : raw;
+}
+
+/** Explicit recovery only; refuse to reset data changed since confirmation opened. */
+export function resetUnreadableLibrary(expectedRaw: string): void {
+  if (getUnreadableLibrary() !== expectedRaw) {
+    throw new Error("Saved data changed. Review it again before resetting.");
   }
+  localStorage.setItem(LIBRARY_KEY, JSON.stringify({ schemaVersion: 2, runs: [], activeRunId: null }));
+  for (const listener of listeners) listener();
+}
+
+function loadLibraryRaw(): RunLibrary | null {
+  const raw = localStorage.getItem(LIBRARY_KEY);
+  if (raw === null) return null;
+  const envelope = parseLibraryEnvelope(raw);
+  if (!envelope) {
+    throw new Error("Saved run data could not be read. Download a recovery copy before resetting.");
+  }
+  const runs: Run[] = [];
+  for (const r of envelope.runs) {
+    if (r && typeof r === "object") {
+      const parsed = parseRunRecord(r as Record<string, unknown>);
+      if (parsed) runs.push(parsed);
+    }
+  }
+  const activeRunId = typeof envelope.activeRunId === "string" ? envelope.activeRunId : null;
+  return { schemaVersion: 2, runs, activeRunId };
 }
 
 function migrateLegacy(): RunLibrary | null {

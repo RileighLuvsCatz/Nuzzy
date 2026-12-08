@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom"
+import LibraryRecovery from "./components/LibraryRecovery"
 import Navbar from "./components/NavBar"
 import Landing from "./pages/Landing"
 import NewRun from "./pages/NewRun"
@@ -14,16 +15,18 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
-      {showNav && <Navbar />}
-      <main className="max-w-4xl mx-auto px-4 py-8">
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/new-run" element={<NewRun />} />
-          <Route path="/tracker" element={<Tracker />} />
-          <Route path="/box" element={<Box />} />
-          <Route path="/graveyard" element={<Graveyard />} />
-        </Routes>
-      </main>
+      <LibraryRecovery>
+        {showNav && <Navbar />}
+        <main className="max-w-4xl mx-auto px-4 py-8">
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/new-run" element={<NewRun />} />
+            <Route path="/tracker" element={<Tracker />} />
+            <Route path="/box" element={<Box />} />
+            <Route path="/graveyard" element={<Graveyard />} />
+          </Routes>
+        </main>
+      </LibraryRecovery>
     </div>
   )
 }
