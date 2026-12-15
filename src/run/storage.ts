@@ -48,7 +48,13 @@ function normalizeEncounter(
     routeId = nameToId.get(obj.route) ?? "";
   }
   if (!routeId) return null;
-  return { id, routeId, pokemon, nickname, status };
+  const deathNote = typeof obj.deathNote === "string" && obj.deathNote.trim()
+    ? obj.deathNote.trim() : undefined;
+  const diedAt = typeof obj.diedAt === "string" && Number.isFinite(Date.parse(obj.diedAt))
+    ? obj.diedAt : undefined;
+  return { id, routeId, pokemon, nickname, status,
+    ...(deathNote ? { deathNote } : {}), ...(diedAt ? { diedAt } : {}),
+  };
 }
 
 function parseRunRecord(data: Record<string, unknown>): Run | null {

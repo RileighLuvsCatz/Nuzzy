@@ -46,7 +46,9 @@ envelope or export timestamp field.
 - `runs` contains the complete library in stored order, with IDs, names, game
   identifiers, creation dates, and encounters. `gameTitle` is optional.
 - Encounter `status` is `Team`, `Boxed`, or `Dead`. `routeId` is the stable route
-  identifier, not its display name.
+  identifier, not its display name. Optional `deathNote` and `diedAt` fields are
+  included when present; older undated deaths remain undated. Notes are trimmed,
+  and malformed optional notes/dates are omitted by normalization.
 - `activeRunId` is the saved string or `null`. A stale ID is preserved even when
   no run matches it. An empty library exports `runs: []` and `activeRunId: null`.
 - Sprite and species-type caches, game-pack data, and unrelated localStorage

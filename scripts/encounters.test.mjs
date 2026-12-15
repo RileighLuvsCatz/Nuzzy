@@ -98,3 +98,30 @@ test("editing trims details, matches IDs, and preserves status, route and other 
     }
   }
 });
+
+test('new deaths record timestamps; note edits preserve metadata and target only Dead IDs', async () => {
+  const { editDeathNote } = await import('../src/run/encounters.ts');
+  const original = runWithTeam(2);
+  const before = Date.now();
+  const dead = changeEncounterStatus(original, 'team-0', 'Dead');
+  assert.ok(Date.parse(dead.encounters[0].diedAt) >= before);
+  assert.equal(original.encounters[0].diedAt, undefined);
+  assert.strictEqual(changeEncounterStatus(dead, 'team-0', 'Dead'), dead);
+  const noted = editDeathNote(dead, 'team-0', '  Critical hit\nby Roxanne.  ');
+  assert.deepEqual(noted.encounters[0], { ...dead.encounters[0], deathNote: 'Critical hit\nby Roxanne.' });
+  assert.strictEqual(noted.encounters[1], original.encounters[1]);
+  assert.strictEqual(editDeathNote(noted, 'team-1', 'Not dead'), noted);
+  assert.strictEqual(editDeathNote(noted, 'missing', 'Missing'), noted);
+  assert.strictEqual(editDeathNote(noted, 'team-0', ' Critical hit\nby Roxanne. '), noted);
+  assert.equal(editDeathNote(noted, 'team-0', '  ').encounters[0].deathNote, undefined);
+  const revived = changeEncounterStatus(noted, 'team-0', 'Boxed');
+  assert.equal(revived.encounters[0].deathNote, noted.encounters[0].deathNote);
+  assert.equal(revived.encounters[0].diedAt, noted.encounters[0].diedAt);
+  const old = { ...original, encounters: [{ ...original.encounters[0], status: 'Dead' }] };
+  assert.equal(editDeathNote(old, 'team-0', 'Unknown date').encounters[0].diedAt, undefined);
+  const logged = addEncounter(original, encounter('logged-dead', 'Dead'));
+  assert.ok(Number.isFinite(Date.parse(logged.encounters.at(-1).diedAt)));
+  const redied = changeEncounterStatus({ ...revived, encounters: [{ ...revived.encounters[0], diedAt: '2000-01-01T00:00:00Z' }] }, 'team-0', 'Dead');
+  assert.notEqual(redied.encounters[0].diedAt, '2000-01-01T00:00:00Z');
+  assert.equal(redied.encounters[0].deathNote, noted.encounters[0].deathNote);
+});
