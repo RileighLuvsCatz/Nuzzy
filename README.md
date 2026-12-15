@@ -25,6 +25,7 @@ Nuzzy is in active, early development. This overview describes features implemen
 - **Graveyard** — Fallen Pokémon from the active run, with nickname, species, and encounter location. Death notes and timestamps are not implemented.
 - **Sprites** — PokéAPI lookups with explicit pack-name aliases, memory/localStorage caching, in-flight request deduplication, and a placeholder when unavailable. Temporary lookup failures retry on later lookups (including remounts); confirmed missing sprites remain cached.
 - **Run-library export** — Load Run → Export all runs downloads a versioned JSON backup of every saved run and the active-run ID, excluding sprite/type caches. See the [backup format](docs/run-library-backup.md). Import is not implemented yet.
+- **Unreadable-library recovery** — Damaged JSON, unsupported library versions, and malformed library envelopes show a recovery screen on every page. Ordinary writes and legacy migration are blocked. Download the exact raw text, then explicitly confirm a reset to an empty library; Cancel/Escape preserves the data. Legacy saves and caches are retained.
 - **Persistence migration** — Legacy single-run saves and older encounter shapes are normalized on load.
 
 ### Game packs

@@ -57,7 +57,8 @@ readable runs, not a byte-for-byte copy of raw localStorage. Legacy single-run
 saves are migrated through the existing loader (which persists the migrated
 library and removes the legacy key); old encounters gain stable route IDs and
 `Alive` becomes `Team`. Invalid records may be dropped by normalization. An
-unreadable library follows the existing legacy/empty-library fallback. Export
+unreadable primary library blocks normalized export, ordinary saves, and legacy
+migration. Use the separate recovery screen described below. Normalized export
 is not a recovery tool for corrupt storage. Exporting a current library does
 not write it, change encounters, or select another run.
 
@@ -68,3 +69,26 @@ time, Unicode names, encounter preservation, cache exclusion, null/stale active
 IDs, empty and legacy libraries, download failure feedback, and cleanup of the
 temporary link and object URL. Manual browser QA should check the downloaded
 filename/content and keyboard access to the action.
+
+## Unreadable-library recovery
+
+If the primary library contains damaged JSON, an unsupported version, or a
+malformed envelope, every page displays **Recover saved run data** instead of
+an ordinary empty library. The original value remains in storage and normal
+run changes are blocked, even when a readable legacy save also exists.
+
+Choose **Download raw recovery copy** before resetting. This downloads
+`nuzzy-recovery-YYYY-MM-DD.txt` as UTF-8 plain text with the original whitespace
+and contents, including invalid JSON. It is not normalized, migrated, or
+filtered, and it may not be a valid import file. Keep it outside browser storage;
+Nuzzy does not yet repair or import recovery files. Download initiation failures
+show an alert; verify the file in your browser before continuing.
+
+**Reset run library…** opens a confirmation. Cancel (initially focused) or
+Escape leaves all storage unchanged and returns focus to the reset button.
+**Confirm reset** permanently replaces only the unreadable primary library
+with an empty schema-2 library. Legacy saves, caches, and unrelated keys remain;
+a retained legacy save does not automatically migrate while the empty primary
+exists. Reset refuses to replace data changed since the confirmation opened.
+Storage failures preserve the recovery screen and offer retry. A valid library
+restored in another tab dismisses recovery through the storage subscription.

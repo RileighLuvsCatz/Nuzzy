@@ -207,7 +207,7 @@ Run data is local to the browser/origin. Clearing browser storage removes it. Lo
 | Key | Purpose |
 |---|---|
 | `nuzzy_run_library` | Primary `RunLibrary`, schema 2 |
-| `nuzzy_run` | Legacy single run, migrated when no readable library is found |
+| `nuzzy_run` | Legacy single run, migrated only when the primary key is absent |
 | `nuzzy:poke-sprites:v2` | Sprite lookup cache, separate from run data; reuses successful v1 entries |
 | `nuzzy:poke-types:v1` | Species type cache, separate from run data |
 
@@ -221,7 +221,13 @@ interface RunLibrary {
 
 ### Loading and migration
 
-`getLibrary()` first tries the v2 library, then a legacy single run, then an empty library. Successful legacy migration writes the library and removes the legacy key.
+`getLibrary()` loads the v2 library. Only when the primary key is absent does it try a legacy single run, then an empty library. Successful legacy migration writes the library and removes the legacy key.
+
+An existing primary value containing invalid JSON (including an empty string), a non-object root, an unsupported `schemaVersion`, or a non-array `runs` field is blocked, not treated as missing. `getUnreadableLibrary()` returns its exact text without normalization or migration; ordinary library access throws before a write or legacy migration can occur. The app-level `LibraryRecovery` gate subscribes to library changes and replaces all normal pages/navigation with an accessible recovery message. This protects direct page visits and responds to cross-tab storage events.
+
+Recovery downloads the original text as `nuzzy-recovery-YYYY-MM-DD.txt`, separate from normalized backup export. Reset requires a second explicit confirmation, initially focuses Cancel, supports Cancel/Escape with focus return, and uses `resetUnreadableLibrary(expectedRaw)` to refuse stale confirmations. Failed download/reset attempts show alerts and allow retry. Confirmed reset writes only an empty schema-2 primary library; it retains the legacy key, sprite/type caches, and unrelated storage. The retained legacy save is not automatically migrated while that empty primary exists. Recovery does not repair data or implement import, and does not tighten existing per-run/encounter normalization inside a readable envelope.
+
+Regression tests cover malformed/unsupported envelopes, legacy coexistence, all ordinary storage operations, exact raw download and cleanup, cancellation/focus, failed operations/retry, stale confirmation, every app route, and cross-tab recovery. Native browser download completion and screen-reader behavior require manual QA.
 
 `parseRunRecord` normalizes each run to schema 1. Older records can receive defaults for IDs, name, game ID (`emerald`), and creation time; schema-version-1-or-newer records missing required identity fields are rejected. Legacy `game` supplies `gameTitle` when no title exists.
 
@@ -233,6 +239,8 @@ An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when
 
 | Function | Behavior |
 |---|---|
+| `getUnreadableLibrary()` | Return the exact unreadable primary text, or null for an absent/readable library; no migration. |
+| `resetUnreadableLibrary(expectedRaw)` | Explicitly replace only the still-matching unreadable primary with an empty library, then notify subscribers. |
 | `listRuns()` | Return library runs. |
 | `serializeRunLibrary()` | Pretty-print the normalized schema-2 library as JSON, excluding caches. Uses existing legacy migration. |
 | `loadActiveRun()` | Return the matching active run or `null`. |
