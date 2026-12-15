@@ -934,6 +934,124 @@ test('blank names are rejected and Cancel, Escape and closing the menu discard d
   assert.equal(localStorage.getItem('nuzzy_run_library'), before);
 });
 
+for (const failure of ['QuotaExceededError', 'SecurityError']) {
+  test(`rename retains its draft and library through repeated ${failure} failures and retries`, async () => {
+    const first = { ...run('Saved name'), encounters: [
+      { id: 'catch', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Boxed' },
+    ] };
+    const second = run('Other save');
+    storage.saveRun(second);
+    storage.saveRun(first);
+    localStorage.setItem('nuzzy:poke-sprites:v2', 'sprite cache');
+    localStorage.setItem('nuzzy:poke-types:v1', 'type cache');
+    const before = { ...localStorage };
+    await render(h('div', null, h(Navbar), h(Tracker)));
+    await click(menuToggle());
+    await click(navButton('Rename active run'));
+    const draft = '  Retry name 🐾  ';
+    await changeValue(renameInput(), draft);
+    const prototype = dom.window.Storage.prototype;
+    const original = prototype.setItem;
+    prototype.setItem = function(key, value) {
+      if (key === 'nuzzy_run_library') throw new dom.window.DOMException('Storage unavailable', failure);
+      return original.call(this, key, value);
+    };
+    const submit = async method => {
+      if (method === 'click') await click(navButton('Save name'));
+      // jsdom does not implement Enter's implicit form submission; dispatch its submit event.
+      else await submitRename();
+    };
+    try {
+      for (const method of ['click', 'Enter', 'click']) {
+        await submit(method);
+        const alert = container.querySelector('[role="alert"]');
+        assert.match(alert.textContent, /Could not save this run name.*try again/);
+        assert.equal(renameInput().getAttribute('aria-describedby'), alert.id);
+        assert.equal(renameInput().getAttribute('aria-invalid'), 'false');
+        assert.equal(renameInput().value, draft);
+        assert.equal(renameInput().disabled, false);
+        assert.equal(navButton('Rename active run').getAttribute('aria-expanded'), 'true');
+        assert.equal(container.querySelector('h1').textContent, first.name);
+        assert.deepEqual({ ...localStorage }, before);
+        assert.deepEqual(storage.loadActiveRun(), first);
+      }
+      await changeValue(renameInput(), 'Edited after failure');
+      assert.equal(container.querySelector('[role="alert"]'), null);
+      await changeValue(renameInput(), '   ');
+      await submitRename();
+      assert.match(container.querySelector('[role="alert"]').textContent, /Enter a run name/);
+      assert.equal(renameInput().getAttribute('aria-invalid'), 'true');
+      await changeValue(renameInput(), draft);
+    } finally {
+      prototype.setItem = original;
+    }
+    await submit(failure === 'QuotaExceededError' ? 'Enter' : 'click');
+    assert.equal(renameInput(), null);
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    assert.equal(document.activeElement, navButton('Rename active run'));
+    assert.deepEqual(storage.loadActiveRun(), { ...first, name: draft.trim() });
+    assert.deepEqual(storage.listRuns().find(item => item.id === second.id), second);
+    assert.equal(container.querySelector('h1').textContent, draft.trim());
+    assert.match(container.querySelector('nav ul').textContent, /Retry name 🐾/);
+    const expected = JSON.parse(before.nuzzy_run_library);
+    expected.runs.find(item => item.id === first.id).name = draft.trim();
+    assert.deepEqual({ ...localStorage }, { ...before, nuzzy_run_library: JSON.stringify(expected) });
+    await render(null);
+    await render(h(Navbar));
+    await click(menuToggle());
+    await click(navButton('Rename active run'));
+    assert.equal(renameInput().value, draft.trim());
+    assert.equal(container.querySelector('[role="alert"]'), null);
+  });
+}
+
+test('failed rename feedback and drafts clear on Cancel, Escape, menu close and run switch', async () => {
+  const first = run('First');
+  const second = run('Second');
+  storage.saveRun(second);
+  storage.saveRun(first);
+  const before = { ...localStorage };
+  await render(h(Navbar));
+  await click(menuToggle());
+  for (const exit of ['Cancel', 'Escape', 'close', 'switch']) {
+    await click(navButton('Rename active run'));
+    assert.equal(renameInput().value, first.name);
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    await changeValue(renameInput(), 'Unsaved draft');
+    const prototype = dom.window.Storage.prototype;
+    const original = prototype.setItem;
+    prototype.setItem = function(key, value) {
+      if (key === 'nuzzy_run_library') throw new dom.window.DOMException('No space', 'QuotaExceededError');
+      return original.call(this, key, value);
+    };
+    try {
+      await submitRename();
+      assert.match(container.querySelector('[role="alert"]').textContent, /Could not save/);
+    } finally {
+      prototype.setItem = original;
+    }
+    if (exit === 'Cancel') await click(navButton('Cancel'));
+    if (exit === 'Escape') await act(async () => renameInput().dispatchEvent(
+      new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    ));
+    if (exit === 'close') {
+      await click(menuToggle());
+      await click(menuToggle());
+    }
+    if (exit === 'switch') await act(async () => storage.setActiveRun(second.id));
+    assert.equal(renameInput(), null);
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    if (exit === 'Cancel' || exit === 'Escape') {
+      assert.equal(document.activeElement, navButton('Rename active run'));
+    }
+    if (exit !== 'switch') assert.deepEqual({ ...localStorage }, before);
+  }
+  await click(navButton('Rename active run'));
+  assert.equal(renameInput().value, second.name);
+  assert.equal(container.querySelector('[role="alert"]'), null);
+  assert.deepEqual(storage.listRuns(), [second, first]);
+});
+
 test('switching or deleting the active run clears its rename draft; no-active state has no rename action', async () => {
   const first = run('First');
   const second = run('Second');
