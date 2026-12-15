@@ -209,7 +209,7 @@ Run data is local to the browser/origin. Clearing browser storage removes it. Lo
 | Key | Purpose |
 |---|---|
 | `nuzzy_run_library` | Primary `RunLibrary`, schema 2 |
-| `nuzzy_run` | Legacy single run, migrated when no readable library is found |
+| `nuzzy_run` | Legacy single run, migrated only when the primary key is absent |
 | `nuzzy:poke-sprites:v2` | Sprite lookup cache, separate from run data; reuses successful v1 entries |
 | `nuzzy:poke-types:v1` | Species type cache, separate from run data |
 
@@ -223,18 +223,26 @@ interface RunLibrary {
 
 ### Loading and migration
 
-`getLibrary()` first tries the v2 library, then a legacy single run, then an empty library. Successful legacy migration writes the library and removes the legacy key.
+`getLibrary()` loads the v2 library. Only when the primary key is absent does it try a legacy single run, then an empty library. Successful legacy migration writes the library and removes the legacy key.
+
+An existing primary value containing invalid JSON (including an empty string), a non-object root, an unsupported `schemaVersion`, or a non-array `runs` field is blocked, not treated as missing. `getUnreadableLibrary()` returns its exact text without normalization or migration; ordinary library access throws before a write or legacy migration can occur. The app-level `LibraryRecovery` gate subscribes to library changes and replaces all normal pages/navigation with an accessible recovery message. This protects direct page visits and responds to cross-tab storage events.
+
+Recovery downloads the original text as `nuzzy-recovery-YYYY-MM-DD.txt`, separate from normalized backup export. Reset requires a second explicit confirmation, initially focuses Cancel, supports Cancel/Escape with focus return, and uses `resetUnreadableLibrary(expectedRaw)` to refuse stale confirmations. Failed download/reset attempts show alerts and allow retry. Confirmed reset writes only an empty schema-2 primary library; it retains the legacy key, sprite/type caches, and unrelated storage. The retained legacy save is not automatically migrated while that empty primary exists. Recovery does not repair data or implement import, and does not tighten existing per-run/encounter normalization inside a readable envelope.
+
+Regression tests cover malformed/unsupported envelopes, legacy coexistence, all ordinary storage operations, exact raw download and cleanup, cancellation/focus, failed operations/retry, stale confirmation, every app route, and cross-tab recovery. Native browser download completion and screen-reader behavior require manual QA.
 
 `parseRunRecord` normalizes each run to schema 1. Older records can receive defaults for IDs, name, game ID (`emerald`), and creation time; schema-version-1-or-newer records missing required identity fields are rejected. Legacy `game` supplies `gameTitle` when no title exists.
 
 Encounter normalization preserves stable `routeId` values, or maps legacy `location`/`route` display names through the selected pack. It drops entries without a species or a resolvable route identifier, fills missing IDs, and falls back to the species for a blank nickname. The historical `Alive` value migrates to `Team`; unknown statuses also currently fall back to `Team`. This is permissive save normalization, not strict backup validation.
 
-An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when runs exist. A load does not automatically persist every normalized library record; later saves do. Run-library writes use `localStorage.setItem` without a general quota/unavailable-storage recovery UI. Sprite/type cache writes are best-effort and separately catch storage failures.
+An absent or stale `activeRunId` makes `loadActiveRun()` return `null` even when runs exist. A load does not automatically persist every normalized library record; later saves do. Run-library writes use `localStorage.setItem` without a general quota/unavailable-storage recovery UI. NewRun catches creation/save failures and shows an inline `role="alert"`; the name and game stay editable, and Begin run or Enter in the name input retries the same save flow. Navigation to Tracker happens only after `saveRun` succeeds. Failed writes leave existing library bytes and the active selection unchanged; no memory-only fallback is used. Sprite/type cache writes are best-effort and separately catch storage failures.
 
 ### Storage API
 
 | Function | Behavior |
 |---|---|
+| `getUnreadableLibrary()` | Return the exact unreadable primary text, or null for an absent/readable library; no migration. |
+| `resetUnreadableLibrary(expectedRaw)` | Explicitly replace only the still-matching unreadable primary with an empty library, then notify subscribers. |
 | `listRuns()` | Return library runs. |
 | `serializeRunLibrary()` | Pretty-print the normalized schema-2 library as JSON, excluding caches. Uses existing legacy migration. |
 | `loadActiveRun()` | Return the matching active run or `null`. |
@@ -280,6 +288,8 @@ Keep acceptance criteria and completion state in [GitHub Issues](https://github.
 - [#8 — Accessibility](https://github.com/RileighLuvsCatz/Nuzzy/issues/8): headings, associated labels, menu expanded state, Escape, and focus return.
 
 ### Run management
+
+New-run save regression coverage simulates quota and unavailable-storage errors with two existing saves. Both click and Enter paths retain the name/game, accessible retry feedback, saved encounters, active ID and cache bytes across repeated failures. Restoring writes then retrying creates exactly one trimmed, correctly selected run and opens its Tracker; the error is absent after success and remount. These component tests mock browser storage failures; they do not constitute a native browser or screen-reader audit.
 
 - [#1 — Resume saved runs from Landing](https://github.com/RileighLuvsCatz/Nuzzy/issues/1) when no run is active; remove the hidden-navbar instruction.
 - [#9 — Active run name in navbar](https://github.com/RileighLuvsCatz/Nuzzy/issues/9).

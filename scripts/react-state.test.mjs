@@ -16,6 +16,7 @@ const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const { default: Navbar } = await import('../src/components/NavBar.tsx');
 const { default: Sprite } = await import('../src/components/PokemonSprite.tsx');
 const { default: Landing } = await import('../src/pages/Landing.tsx');
+const { default: NewRun } = await import('../src/pages/NewRun.tsx');
 const { default: Tracker } = await import('../src/pages/Tracker.tsx');
 const { default: Box } = await import('../src/pages/Box.tsx');
 const { default: Graveyard } = await import('../src/pages/Graveyard.tsx');
@@ -772,6 +773,74 @@ test('Landing offers new-run creation without writing an empty library', async (
   assert.equal(localStorage.getItem('nuzzy_run_library'), null);
 });
 
+for (const trigger of ['click', 'Enter']) {
+  test(`NewRun preserves saves and input after ${trigger} fails, then creates one run on retry`, async () => {
+    const first = { ...run('First adventure'), encounters: [
+      { id: 'catch', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Boxed' },
+    ] };
+    const second = run('Second adventure');
+    storage.saveRun(first);
+    storage.saveRun(second);
+    storage.setActiveRun(first.id);
+    localStorage.setItem('nuzzy:poke-sprites:v2', 'keep cache');
+    const before = { ...localStorage };
+    await render(h(Routes, null,
+      h(Route, { path: '/', element: h(NewRun) }),
+      h(Route, { path: '/tracker', element: h(Tracker) }),
+    ));
+    const name = container.querySelector('#run-name');
+    const game = container.querySelector('#game');
+    const begin = [...container.querySelectorAll('button')].find(b => b.textContent === 'Begin run');
+    assert.equal(begin.disabled, true);
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    await changeValue(name, '  Retry adventure 🐾  ');
+    await changeValue(game, 'diamond');
+    const start = async method => {
+      if (method === 'click') await click(begin);
+      else await act(async () => name.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    };
+    const prototype = dom.window.Storage.prototype;
+    const original = prototype.setItem;
+    prototype.setItem = function(key, value) {
+      if (key === 'nuzzy_run_library') {
+        throw new dom.window.DOMException('Storage unavailable', trigger === 'click' ? 'QuotaExceededError' : 'SecurityError');
+      }
+      return original.call(this, key, value);
+    };
+    try {
+      // Repeated failed attempts must not create phantom runs or lose the draft.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await start(trigger);
+        assert.match(container.querySelector('[role="alert"]').textContent, /Could not save your run.*Try Begin run again/);
+        assert.equal(container.querySelector('h1').textContent, 'Start a new run');
+        assert.equal(name.value, '  Retry adventure 🐾  ');
+        assert.equal(game.value, 'diamond');
+        assert.equal(begin.disabled, false);
+        assert.deepEqual({ ...localStorage }, before);
+        assert.deepEqual(storage.loadActiveRun(), first);
+        assert.deepEqual(storage.listRuns(), [first, second]);
+      }
+    } finally {
+      prototype.setItem = original;
+    }
+    await start(trigger === 'click' ? 'Enter' : 'click');
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    assert.match(container.querySelector('h1').textContent, /Retry adventure 🐾/);
+    const created = storage.loadActiveRun();
+    assert.equal(created.name, 'Retry adventure 🐾');
+    assert.equal(created.gameId, 'diamond');
+    assert.equal(created.gameTitle, 'Pokémon Diamond');
+    assert.deepEqual(created.encounters, []);
+    assert.deepEqual(storage.listRuns(), [first, second, created]);
+    assert.equal(localStorage.getItem('nuzzy:poke-sprites:v2'), 'keep cache');
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(NewRun));
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    assert.deepEqual(storage.loadActiveRun(), created);
+  });
+}
+
 test('sprite remount retries a temporary outage and then reuses its successful URL', async () => {
   let calls = 0;
   const species = 'Sprite outage recovery';
@@ -1014,6 +1083,156 @@ test('failed run deletion keeps the save and confirmation available for retry', 
   assert.deepEqual(storage.listRuns(), []);
   assert.equal(storage.loadActiveRun(), null);
 });
+
+const { default: LibraryRecovery } = await import('../src/components/LibraryRecovery.tsx');
+const { default: App } = await import('../src/App.tsx');
+const unreadableLibraries = ['', '{broken-json', 'null', '[]', '{"schemaVersion":3,"runs":[]}', '{"schemaVersion":2,"runs":{}}'];
+
+for (const raw of unreadableLibraries) {
+  test(`unreadable primary ${JSON.stringify(raw)} blocks all ordinary access/writes and legacy migration`, () => {
+    localStorage.setItem('nuzzy_run_library', raw);
+    localStorage.setItem('nuzzy_run', JSON.stringify(run('Legacy retained')));
+    localStorage.setItem('unrelated-cache', 'keep me');
+    const before = { ...localStorage };
+    assert.equal(storage.getUnreadableLibrary(), raw);
+    for (const action of [
+      () => storage.listRuns(), () => storage.loadActiveRun(), () => storage.serializeRunLibrary(),
+      () => storage.saveRun(run('Must not save')), () => storage.setActiveRun('any'),
+      () => storage.deleteRun('any'), () => storage.updateActiveRun('any', current => ({ ...current, name: 'Changed' })),
+    ]) {
+      assert.throws(action, /could not be read/);
+      assert.deepEqual({ ...localStorage }, before);
+    }
+  });
+}
+
+test('readable and absent libraries retain migration and normalization, reset only replaces primary', () => {
+  assert.equal(storage.getUnreadableLibrary(), null);
+  assert.deepEqual(storage.listRuns(), []);
+  const legacy = run('Legacy');
+  localStorage.setItem('nuzzy_run', JSON.stringify(legacy));
+  assert.equal(storage.listRuns()[0].id, legacy.id);
+  assert.equal(localStorage.getItem('nuzzy_run'), null);
+  assert.equal(storage.getUnreadableLibrary(), null);
+  localStorage.setItem('nuzzy_run_library', 'broken');
+  localStorage.setItem('nuzzy_run', JSON.stringify(legacy));
+  localStorage.setItem('cache', 'retained');
+  storage.resetUnreadableLibrary('broken');
+  assert.deepEqual(storage.listRuns(), []);
+  assert.equal(storage.getUnreadableLibrary(), null);
+  assert.equal(localStorage.getItem('cache'), 'retained');
+  assert.equal(localStorage.getItem('nuzzy_run'), JSON.stringify(legacy));
+  const fresh = run('Fresh');
+  storage.saveRun(fresh);
+  assert.equal(storage.loadActiveRun().id, fresh.id);
+});
+
+test('recovery raw download preserves exact text; cancel/Escape preserve all storage; confirmed reset recovers', async () => {
+  const raw = ' \n{"schemaVersion":99,"message":"Pokémon 雪", "runs":[]}\n';
+  localStorage.setItem('nuzzy_run_library', raw);
+  localStorage.setItem('nuzzy_run', JSON.stringify(run('Legacy')));
+  localStorage.setItem('cache', 'untouched');
+  const before = { ...localStorage };
+  await render(h(LibraryRecovery, null, h('p', null, 'Normal application')));
+  assert.match(container.querySelector('[role="alert"]').textContent, /could not be read/);
+  assert.doesNotMatch(container.textContent, /Normal application/);
+  const button = label => [...container.querySelectorAll('button')].find(item => item.textContent === label);
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  const originalClick = dom.window.HTMLAnchorElement.prototype.click;
+  let blob, filename, revoked;
+  URL.createObjectURL = value => { blob = value; return 'blob:raw'; };
+  URL.revokeObjectURL = value => { revoked = value; };
+  dom.window.HTMLAnchorElement.prototype.click = function () {
+    filename = this.download;
+    assert.equal(document.body.contains(this), true);
+  };
+  try {
+    await click(button('Download raw recovery copy'));
+    assert.equal(await blob.text(), raw);
+    assert.equal(blob.type, 'text/plain;charset=utf-8');
+    assert.match(filename, /^nuzzy-recovery-\d{4}-\d{2}-\d{2}\.txt$/);
+    assert.equal(document.querySelector('a[download]'), null);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(revoked, 'blob:raw');
+    assert.deepEqual({ ...localStorage }, before);
+    for (const escape of [false, true]) {
+      await click(button('Reset run library…'));
+      assert.equal(document.activeElement, button('Cancel'));
+      if (escape) {
+        await act(async () => button('Cancel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      } else await click(button('Cancel'));
+      assert.equal(document.activeElement, button('Reset run library…'));
+      assert.equal(button('Confirm reset'), undefined);
+      assert.deepEqual({ ...localStorage }, before);
+    }
+    await click(button('Reset run library…'));
+    await click(button('Confirm reset'));
+    assert.match(container.textContent, /Normal application/);
+    assert.equal(localStorage.getItem('nuzzy_run'), before.nuzzy_run);
+    assert.equal(localStorage.getItem('cache'), 'untouched');
+    assert.deepEqual(storage.listRuns(), []);
+  } finally {
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+    dom.window.HTMLAnchorElement.prototype.click = originalClick;
+  }
+});
+
+test('recovery download/reset failures keep original data and allow retry; stale confirmation cannot reset', async () => {
+  localStorage.setItem('nuzzy_run_library', 'broken');
+  const originalCreate = URL.createObjectURL;
+  const proto = dom.window.Storage.prototype;
+  const originalSet = proto.setItem;
+  const button = label => [...container.querySelectorAll('button')].find(item => item.textContent === label);
+  await render(h(LibraryRecovery, null, h('p', null, 'Recovered')));
+  try {
+    URL.createObjectURL = () => { throw new Error('Unavailable'); };
+    await click(button('Download raw recovery copy'));
+    assert.match(container.textContent, /Could not start the recovery download/);
+    await click(button('Reset run library…'));
+    proto.setItem = () => { throw new Error('Quota'); };
+    await click(button('Confirm reset'));
+    assert.match(container.textContent, /Could not reset the library/);
+    assert.equal(localStorage.getItem('nuzzy_run_library'), 'broken');
+    proto.setItem = originalSet;
+    localStorage.setItem('nuzzy_run_library', 'new unreadable data');
+    await click(button('Confirm reset'));
+    assert.equal(localStorage.getItem('nuzzy_run_library'), 'new unreadable data');
+    assert.throws(() => storage.resetUnreadableLibrary('broken'), /changed/);
+    await act(async () => window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'nuzzy_run_library' })));
+    assert.equal(button('Confirm reset'), undefined);
+    await click(button('Reset run library…'));
+    await click(button('Confirm reset'));
+    assert.match(container.textContent, /Recovered/);
+  } finally {
+    URL.createObjectURL = originalCreate;
+    proto.setItem = originalSet;
+  }
+});
+
+for (const path of ['/', '/new-run', '/tracker', '/box', '/graveyard']) {
+  test(`app recovery prevents normal page rendering at ${path} and responds to cross-tab changes`, async () => {
+    localStorage.setItem('nuzzy_run_library', '{broken');
+    window.history.replaceState(null, '', path);
+    root = createRoot(container);
+    await act(async () => root.render(h(StrictMode, null, h(App))));
+    assert.equal(container.querySelector('h1').textContent, 'Recover saved run data');
+    assert.equal(container.querySelector('input'), null);
+    assert.equal(container.querySelector('[aria-label="Load Run"]'), null);
+    assert.equal(localStorage.getItem('nuzzy_run_library'), '{broken');
+    await act(async () => {
+      localStorage.setItem('nuzzy_run_library', '{"schemaVersion":2,"runs":[],"activeRunId":null}');
+      window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'nuzzy_run_library' }));
+    });
+    assert.doesNotMatch(container.textContent, /Recover saved run data/);
+    await act(async () => {
+      localStorage.setItem('nuzzy_run_library', '{broken again');
+      window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'nuzzy_run_library' }));
+    });
+    assert.equal(container.querySelector('h1').textContent, 'Recover saved run data');
+  });
+}
 
 function deathButton() { return container.querySelector('button[aria-label^="Death note for"]'); }
 async function setNote(value) {
