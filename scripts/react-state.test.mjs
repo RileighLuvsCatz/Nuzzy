@@ -16,6 +16,7 @@ const { MemoryRouter, Routes, Route } = await import('react-router-dom');
 const { default: Navbar } = await import('../src/components/NavBar.tsx');
 const { default: Sprite } = await import('../src/components/PokemonSprite.tsx');
 const { default: Landing } = await import('../src/pages/Landing.tsx');
+const { default: NewRun } = await import('../src/pages/NewRun.tsx');
 const { default: Tracker } = await import('../src/pages/Tracker.tsx');
 const { default: Box } = await import('../src/pages/Box.tsx');
 const { default: Graveyard } = await import('../src/pages/Graveyard.tsx');
@@ -771,6 +772,74 @@ test('Landing offers new-run creation without writing an empty library', async (
   assert.doesNotMatch(container.textContent, /Resume a saved run|navbar|Load Run/);
   assert.equal(localStorage.getItem('nuzzy_run_library'), null);
 });
+
+for (const trigger of ['click', 'Enter']) {
+  test(`NewRun preserves saves and input after ${trigger} fails, then creates one run on retry`, async () => {
+    const first = { ...run('First adventure'), encounters: [
+      { id: 'catch', routeId: 'route-101', pokemon: 'Poochyena', nickname: 'Pup', status: 'Boxed' },
+    ] };
+    const second = run('Second adventure');
+    storage.saveRun(first);
+    storage.saveRun(second);
+    storage.setActiveRun(first.id);
+    localStorage.setItem('nuzzy:poke-sprites:v2', 'keep cache');
+    const before = { ...localStorage };
+    await render(h(Routes, null,
+      h(Route, { path: '/', element: h(NewRun) }),
+      h(Route, { path: '/tracker', element: h(Tracker) }),
+    ));
+    const name = container.querySelector('#run-name');
+    const game = container.querySelector('#game');
+    const begin = [...container.querySelectorAll('button')].find(b => b.textContent === 'Begin run');
+    assert.equal(begin.disabled, true);
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    await changeValue(name, '  Retry adventure 🐾  ');
+    await changeValue(game, 'diamond');
+    const start = async method => {
+      if (method === 'click') await click(begin);
+      else await act(async () => name.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    };
+    const prototype = dom.window.Storage.prototype;
+    const original = prototype.setItem;
+    prototype.setItem = function(key, value) {
+      if (key === 'nuzzy_run_library') {
+        throw new dom.window.DOMException('Storage unavailable', trigger === 'click' ? 'QuotaExceededError' : 'SecurityError');
+      }
+      return original.call(this, key, value);
+    };
+    try {
+      // Repeated failed attempts must not create phantom runs or lose the draft.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await start(trigger);
+        assert.match(container.querySelector('[role="alert"]').textContent, /Could not save your run.*Try Begin run again/);
+        assert.equal(container.querySelector('h1').textContent, 'Start a new run');
+        assert.equal(name.value, '  Retry adventure 🐾  ');
+        assert.equal(game.value, 'diamond');
+        assert.equal(begin.disabled, false);
+        assert.deepEqual({ ...localStorage }, before);
+        assert.deepEqual(storage.loadActiveRun(), first);
+        assert.deepEqual(storage.listRuns(), [first, second]);
+      }
+    } finally {
+      prototype.setItem = original;
+    }
+    await start(trigger === 'click' ? 'Enter' : 'click');
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    assert.match(container.querySelector('h1').textContent, /Retry adventure 🐾/);
+    const created = storage.loadActiveRun();
+    assert.equal(created.name, 'Retry adventure 🐾');
+    assert.equal(created.gameId, 'diamond');
+    assert.equal(created.gameTitle, 'Pokémon Diamond');
+    assert.deepEqual(created.encounters, []);
+    assert.deepEqual(storage.listRuns(), [first, second, created]);
+    assert.equal(localStorage.getItem('nuzzy:poke-sprites:v2'), 'keep cache');
+    await act(async () => root.unmount());
+    root = undefined;
+    await render(h(NewRun));
+    assert.equal(container.querySelector('[role="alert"]'), null);
+    assert.deepEqual(storage.loadActiveRun(), created);
+  });
+}
 
 test('sprite remount retries a temporary outage and then reuses its successful URL', async () => {
   let calls = 0;
