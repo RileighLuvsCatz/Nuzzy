@@ -1340,3 +1340,136 @@ test('failed death-note writes keep the draft for retry and never invent an old 
   assert.equal(storage.loadActiveRun().encounters[0].deathNote, 'Remember Pup');
   assert.equal(storage.loadActiveRun().encounters[0].diedAt, undefined);
 });
+
+async function replaceLibraryFromAnotherTab(runs, activeRunId, key = 'nuzzy_run_library') {
+  await act(async () => {
+    if (key === null) localStorage.clear();
+    else localStorage.setItem('nuzzy_run_library', JSON.stringify({ schemaVersion: 2, runs, activeRunId }));
+    window.dispatchEvent(new dom.window.StorageEvent('storage', { key }));
+  });
+}
+const menuNames = () => [...container.querySelectorAll('nav li > button:first-child span:first-child')].map(node => node.textContent);
+
+for (const activeRunId of ['active', null]) {
+  test(`open menu follows cross-tab create/rename/delete/clear with active selection ${activeRunId}`, async () => {
+    const active = { ...run('Active'), id: 'active', createdAt: '2026-01-01T00:00:00Z' };
+    const inactive = { ...run('Inactive'), createdAt: '2026-02-01T00:00:00Z' };
+    const newest = { ...run('Added elsewhere'), createdAt: '2026-03-01T00:00:00Z' };
+    await replaceLibraryFromAnotherTab([active, inactive], activeRunId);
+    await render(h(Navbar));
+    await click(menuToggle());
+    assert.deepEqual(menuNames(), ['Inactive', 'Active']);
+    const prototype = dom.window.Storage.prototype;
+    const original = prototype.setItem;
+    let writes = 0;
+    prototype.setItem = function (...args) { writes++; return original.apply(this, args); };
+    try {
+      await replaceLibraryFromAnotherTab([active, { ...inactive, name: 'Renamed elsewhere' }, newest], activeRunId);
+      assert.deepEqual(menuNames(), ['Added elsewhere', 'Renamed elsewhere', 'Active']);
+      assert.equal(storage.loadActiveRun()?.id ?? null, activeRunId);
+      assert.equal(menuToggle().getAttribute('aria-expanded'), 'true');
+      assert.equal(writes, 1, 'refresh does not persist or loop');
+      const stable = storage.getRunsSnapshot();
+      assert.equal(storage.getRunsSnapshot(), stable);
+      await act(async () => window.dispatchEvent(new dom.window.StorageEvent('storage', { key: 'nuzzy:poke-types:v1' })));
+      assert.equal(storage.getRunsSnapshot(), stable);
+      await replaceLibraryFromAnotherTab([active, newest], activeRunId);
+      assert.deepEqual(menuNames(), ['Added elsewhere', 'Active']);
+      assert.equal(writes, 2);
+      await replaceLibraryFromAnotherTab([], null, null);
+      assert.deepEqual(menuNames(), []);
+      assert.match(container.textContent, /No saved runs\./);
+      assert.match(menuToggle().textContent, /No active run/);
+      assert.equal(localStorage.length, 0);
+      assert.equal(writes, 2);
+    } finally {
+      prototype.setItem = original;
+    }
+  });
+}
+
+test('same-tab external writes update the open list; current saves remain selectable', async () => {
+  const first = run('First');
+  const second = run('Second');
+  storage.saveRun(first);
+  await render(h(Navbar));
+  await click(menuToggle());
+  await act(async () => storage.saveRun(second));
+  assert.ok(menuNames().includes('Second'));
+  await act(async () => storage.saveRun({ ...first, name: 'Changed locally' }));
+  assert.ok(menuNames().includes('Changed locally'));
+  await act(async () => storage.deleteRun(second.id));
+  assert.deepEqual(menuNames(), ['Changed locally']);
+  const third = run('Pick current save');
+  await act(async () => storage.saveRun(third));
+  await act(async () => storage.setActiveRun(first.id));
+  const row = [...container.querySelectorAll('nav li')].find(node => node.textContent.includes(third.name));
+  await click(row.querySelector('button'));
+  assert.equal(storage.loadActiveRun().id, third.id);
+  assert.equal(menuToggle().getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, menuToggle());
+});
+
+test('changed or removed deletion targets discard confirmation and restore focus without losing unrelated drafts', async () => {
+  const active = run('Active draft owner');
+  const target = run('Delete target');
+  const unrelated = run('Unrelated');
+  await replaceLibraryFromAnotherTab([active, target, unrelated], active.id);
+  await render(h(Navbar));
+  await click(menuToggle());
+  await click(navButton('Rename active run'));
+  await changeValue(renameInput(), '  Keep my draft 🐾  ');
+  const targetRow = () => [...container.querySelectorAll('nav li')].find(node => node.querySelector('button span').textContent === target.name);
+  await click(rowButton(targetRow(), 'Delete'));
+  assert.equal(document.activeElement.textContent, 'Cancel');
+  const originalCancel = document.activeElement;
+  await replaceLibraryFromAnotherTab([active, target, { ...unrelated, name: 'Other change' }], active.id);
+  assert.equal(document.activeElement, originalCancel);
+  assert.ok(container.querySelector('[role="group"]'));
+  assert.equal(renameInput().value, '  Keep my draft 🐾  ');
+  await replaceLibraryFromAnotherTab([active, { ...target, name: 'New identity label' }, unrelated], active.id);
+  assert.equal(container.querySelector('[role="group"]'), null);
+  assert.equal(document.activeElement, menuToggle());
+  assert.equal(renameInput().value, '  Keep my draft 🐾  ');
+  assert.ok(menuNames().includes('New identity label'));
+  assert.equal(storage.listRuns().length, 3);
+  const changedRow = [...container.querySelectorAll('nav li')].find(node => node.textContent.includes('New identity label'));
+  await click(rowButton(changedRow, 'Delete'));
+  await replaceLibraryFromAnotherTab([active, unrelated], active.id);
+  assert.equal(container.querySelector('[role="group"]'), null);
+  assert.equal(document.activeElement, menuToggle());
+  assert.equal(renameInput().value, '  Keep my draft 🐾  ');
+  await click(navButton('Save name'));
+  assert.equal(storage.loadActiveRun().name, 'Keep my draft 🐾');
+  assert.deepEqual(storage.listRuns().map(item => item.id), [active.id, unrelated.id]);
+});
+
+test('library subscriptions clean up across StrictMode, menu toggles and navbar unmount', async () => {
+  storage.saveRun(run('Subscribed'));
+  const originalAdd = window.addEventListener;
+  const originalRemove = window.removeEventListener;
+  const listeners = new Set();
+  window.addEventListener = function (type, listener, ...args) {
+    if (type === 'storage') listeners.add(listener);
+    return originalAdd.call(this, type, listener, ...args);
+  };
+  window.removeEventListener = function (type, listener, ...args) {
+    if (type === 'storage') listeners.delete(listener);
+    return originalRemove.call(this, type, listener, ...args);
+  };
+  try {
+    await render(h(Navbar));
+    const count = listeners.size;
+    assert.ok(count > 0);
+    for (let i = 0; i < 3; i++) await click(menuToggle());
+    assert.equal(listeners.size, count);
+    await act(async () => root.unmount());
+    root = undefined;
+    assert.equal(listeners.size, 0);
+    await replaceLibraryFromAnotherTab([run('After unmount')], null);
+    assert.equal(container.textContent, '');
+  } finally {
+    window.addEventListener = originalAdd;
+    window.removeEventListener = originalRemove;
+  }
+});
