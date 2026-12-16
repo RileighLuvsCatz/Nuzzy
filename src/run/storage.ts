@@ -172,6 +172,19 @@ function getLibrary(): RunLibrary {
 const listeners = new Set<() => void>();
 let snapshotKey: string | undefined;
 let snapshot: Run | null = null;
+let runsSnapshotKey: string | undefined;
+let runsSnapshot: Run[] = [];
+
+// Include the whole library: inactive-run edits and null active selections must
+// also refresh consumers. Keep the array stable between storage changes.
+export function getRunsSnapshot(): Run[] {
+  const key = JSON.stringify([localStorage.getItem(LIBRARY_KEY), localStorage.getItem(LEGACY_KEY)]);
+  if (key !== runsSnapshotKey) {
+    runsSnapshot = listRuns();
+    runsSnapshotKey = JSON.stringify([localStorage.getItem(LIBRARY_KEY), localStorage.getItem(LEGACY_KEY)]);
+  }
+  return runsSnapshot;
+}
 
 export function subscribeToRuns(listener: () => void): () => void {
   listeners.add(listener);

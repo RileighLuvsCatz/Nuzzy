@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { deleteRun, listRuns, setActiveRun } from "../run/storage";
+import { deleteRun, getRunsSnapshot, setActiveRun, subscribeToRuns } from "../run/storage";
 import { useActiveRun } from "../run/useActiveRun";
 import type { Run } from "../types";
 import { downloadRunLibrary } from "../run/backup";
@@ -11,15 +11,25 @@ const TABS = [
   { to: "/graveyard", label: "Graveyard" },
 ] as const;
 
-function SavedRunItem({ run, onPick, onDelete }: {
+function SavedRunItem({ run, onPick, onDelete, onFocusRemoved }: {
   run: Run;
   onPick: (id: string) => void;
   onDelete: (id: string) => void;
+  onFocusRemoved: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLLIElement>(null);
+
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    return () => {
+      // A renamed/deleted row loses its confirmation and focused controls.
+      if (row?.contains(document.activeElement)) onFocusRemoved();
+    };
+  }, [onFocusRemoved]);
 
   useEffect(() => {
     if (confirming) cancelButton.current?.focus();
@@ -32,7 +42,7 @@ function SavedRunItem({ run, onPick, onDelete }: {
   }
 
   return (
-    <li className="border-b border-gray-700 last:border-0">
+    <li ref={rowRef} className="border-b border-gray-700 last:border-0">
       <button
         type="button"
         onClick={() => onPick(run.id)}
@@ -142,14 +152,14 @@ export default function Navbar() {
   const location = useLocation();
   const [activeRun, updateRun] = useActiveRun();
   const [open, setOpen] = useState(false);
-  const [runs, setRuns] = useState<Run[]>([]);
+  const runs = useSyncExternalStore(subscribeToRuns, getRunsSnapshot);
   const [exportError, setExportError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pickerId = useId();
+  const focusTrigger = useCallback(() => triggerRef.current?.focus(), []);
 
   function toggleMenu() {
-    if (!open) setRuns(listRuns());
     setExportError(null);
     setOpen(!open);
   }
@@ -182,7 +192,6 @@ export default function Navbar() {
 
   function handleDelete(id: string) {
     deleteRun(id);
-    setRuns(listRuns());
     triggerRef.current?.focus();
   }
 
@@ -250,14 +259,19 @@ export default function Navbar() {
                           new Date(a.createdAt).getTime(),
                       )
                       .map((r) => (
-                        <SavedRunItem key={r.id} run={r} onPick={handlePick} onDelete={handleDelete} />
+                        <SavedRunItem
+                          key={JSON.stringify([r.id, r.name])}
+                          run={r}
+                          onPick={handlePick}
+                          onDelete={handleDelete}
+                          onFocusRemoved={focusTrigger}
+                        />
                       ))}
                   </ul>
                 )}
                 {activeRun && (
                   <RenameRunAction key={activeRun.id} run={activeRun} onSave={(name) => {
                     updateRun((current) => ({ ...current, name }));
-                    setRuns(listRuns());
                   }} />
                 )}
                 <div className="border-t border-gray-700">
